@@ -1,0 +1,53 @@
+{
+  "version": "0.3.0-alpha.8",
+  "date": "2026-10-18",
+  "jar": "build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.8.jar",
+  "sha256": "06a1fe6dc4b8bc319badf7c646c8a506ea56928318e8218dbce84ad5e5e5096b",
+  "fixes": {
+    "trackbed_clearance": {
+      "cause": "Smooth rails used path Y + marker Y - 0.5 while full-block trackbed was voxelized. Rail anchors alone did not detect penetration between nodes or on the lower canted side.",
+      "change": "Voxelize base first; inspect native curves, one-metre straight anchors and lateral sleeper envelope against source layers below each rail marker. Apply one upward translation rounded to 1/16 with sampling headroom, preserving grade, curvature and lane height differences. Display lift in preview and use corrected curves for paving."
+    },
+    "pw_portal_alignment": {
+      "cause": "Source halves facing inward formed separate predecessor chains. Independently rounded mast positions and native multipart phases yielded displaced beam axes.",
+      "change": "Group collinear opposed arms, including gaps, into a single native segment chain from one supported root. Align opposite upright, map attached connectors to regenerated beam, preserve below-beam position for on-post support, and avoid per-segment conflict relocation."
+    },
+    "paving_material_selector": {
+      "cause": "Old button read Tool.getActiveBlock(), whose native fallback is stone when EditorUI.isActive is false; button offered no direct picker.",
+      "change": "Use native Axiom SelectBlockWidget / ImGuiHelper.blockStateWidget with independent IDs for center/left/right, search and drag/drop, and a usable material filter. Existing packet/settings/native material persistence remain in use."
+    }
+  },
+  "validation": {
+    "junit_and_mixin": 48,
+    "native_with_pw_and_copycats": 37,
+    "native_without_pw_and_copycats": 24,
+    "native_log": "build/alpha8-validation.log",
+    "optional_log": "build/alpha8-without-optional.log",
+    "evidence_lines": [
+      "ACL 4000m four-track plan: 389 ms, nodes=504",
+      "ACL long curved double-line build: length=340.9501360014946, template=492, blocks=4761, planning=78 ms, server=161 ms",
+      "ACL long 340-block four-track preview regression: 113 ms",
+      "ACL paired portal scenario 0: 12 continuous beams",
+      "ACL paired portal scenario 1: 13 continuous beams",
+      "ACL paired portal scenario 2: 12 continuous beams",
+      "ACL OmiyaPlus canted paver: 271 copycat layer blocks, three materials",
+      "ACL slope clearance scenario 0: lift=0.75, nodes=12",
+      "ACL slope clearance scenario 1: lift=0.75, nodes=12",
+      "ACL slope clearance scenario 2: lift=0.6875, nodes=16",
+      "ACL dense queued regression: 7510 blocks, 22 ticks, native rails/CEE/PW/paving"
+    ]
+  },
+  "new_coverage": [
+    "70 per mille uphill and downhill with positive/negative cant; curved crest transition; sampled whole-block ballast clearance at twice the production longitudinal sample density; native entity Y equals preview",
+    "Paired side-supported portal, separate portal template with center gap, and paired on-post portal; one continuous native beam axis, native survival after ticks, CEE/PW wiring and undo",
+    "Existing three paving material assignment, serialization and undo/redo regression still passes",
+    "Existing 4000m four-track queue, dense graded/canted double-track queued build/undo/redo and native wiring regressions still pass"
+  ],
+  "test_fixture_fixes": "Pin chunks during delayed synchronous portal and partial-rail overwrite tests; real packet construction already holds temporary chunk tickets.",
+  "not_tested": [
+    "Interactive material picker and final beam rendering in full user modpack",
+    "Real train driving and pantograph current collection",
+    "Arbitrary user clipboard NBT; the screenshot does not include a saved template"
+  ],
+  "deployment": "Workspace artifacts only; no user mods or saves were changed. Existing structures require regeneration to receive geometric changes."
+}

@@ -1,0 +1,7 @@
+{
+  "axiom_connected_loft.shape": "放样（连续剪贴板）",
+  "axiom_connected_loft.note": "纵向两侧为空的一格构件自动按条放置：灯杆仅落一次，灯臂连接同一截面。X 横向，Z 沿路径重复；至少两个路径点。",
+  "axiom_connected_loft.roads": "道路方块替换（KRoads）",
+  "axiom_connected_loft.roads_help": "黑羊毛→沥青；白羊毛→单白线；黄羊毛→单黄线；橙羊毛→双黄线。标线使用一格宽；保留模板虚线间隔。坡道半砖统一覆盖路面和标线；向下延伸使用整块沥青。",
+  "axiom_connected_loft.halves": "坡道半砖（下坡侧一半）"
+}

@@ -1,0 +1,7 @@
+{
+  "axiom_connected_loft.shape": "Loft (Connected Clipboard)",
+  "axiom_connected_loft.note": "One-slice features with air on both longitudinal sides are stamped once. X is transverse; Z repeats along the path. Requires at least two points.",
+  "axiom_connected_loft.roads": "Replace road markers (KRoads)",
+  "axiom_connected_loft.roads_help": "Black wool: asphalt; white: single white; yellow: single yellow; orange: double yellow. Use one-block-wide lines. Preserves template gaps. Asphalt and lines share slope halves; Extend to Ground uses full asphalt.",
+  "axiom_connected_loft.halves": "Slope half blocks (downhill half)"
+}

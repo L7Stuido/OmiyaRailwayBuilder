@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "package": "cn.axiomroads.loft.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["PathToolMixin", "EditorUIMixin", "RailMapMenuMixin", "RailMapRenderMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

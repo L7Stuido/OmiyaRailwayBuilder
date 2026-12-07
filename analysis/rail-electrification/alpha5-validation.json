@@ -1,0 +1,67 @@
+{
+  "version": "0.3.0-alpha.5",
+  "artifact": "build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.5.jar",
+  "sha256": "d867df69d6fa84d9e2b5131a6787787a5604fc3bbe6dd7bed5ea3d362b1f8d4d",
+  "cause": {
+    "report": "crash-2026-10-17_22.57.27-client.txt",
+    "exception": "NullPointerException in RailPlan.terminalPosition, rendered by RailClient.render",
+    "mechanism": "A planned CEE connector can round onto a retained concrete pole. The old planner still created terminal metadata/wires; collectPoleNodes overwrote its ports, leaving a dangling wire endpoint.",
+    "confidence": "Crash site confirmed by supplied report; deterministic collision fixtures exercise the same inconsistent endpoint scenario. Exact user clipboard NBT unavailable."
+  },
+  "fixes": [
+    "Do not attach electrical metadata after a rejected block insertion; break the affected run.",
+    "Validate/prune missing terminal endpoints while retaining blocking conflicts; null-safe preview renderer.",
+    "CEE ordinary connectors use CEEWireTypes.STANDARD (insulated wire) for limits, creation and history checks."
+  ],
+  "pw": [
+    "Native P&W C6 cantilevers and six standalone I/U/V insulators; catenary_wire vs energy_wire selected by native provider type.",
+    "Whitelisted design parameters, bounded template/packet persistence; no copied world network IDs.",
+    "Native rotation choices, support-first placement and canSurvive validation; multi-track/contact-point alignment.",
+    "Preview attachment geometry checked against live native providers before edges are created.",
+    "Native graph persistence, collision data, undo/redo, rollback and external network protections."
+  ],
+  "tests": {
+    "unit_and_bytecode": {
+      "tests": 47,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "native_with_pw": 25,
+    "native_without_pw": 18,
+    "native_without_pw_is_subset": true,
+    "native_logs": [
+      "build/alpha5-release-validation.log",
+      "build/alpha5-native-final.log",
+      "build/alpha5-without-pw.log"
+    ],
+    "long_build": {
+      "length": 340.9501360015,
+      "source_blocks": 492,
+      "planned_blocks": 4761,
+      "planning_ms": 62,
+      "server_handle_ms": 133,
+      "undo": "passed after native ticks with test chunks kept loaded",
+      "note": "Representative curved double-line case, not the exact attached 617-block clipboard; timings are local observations, not performance guarantees."
+    }
+  },
+  "documentation": {
+    "html": "docs/铁路与接触网图文教程.html",
+    "markdown": "docs/铁路与接触网图文教程.md",
+    "images": 9,
+    "visual_check": [
+      "build/rail-guide-preview.png",
+      "build/rail-guide-pw-preview.png"
+    ],
+    "sources": "Five user-provided reference screenshots, clearly labelled as references/old alpha.4 UI; four schematic figures."
+  },
+  "limitations": [
+    "No full user modpack client session, moving train, or live pantograph pickup acceptance test.",
+    "P&W wire decorations, arbitrary source wire graphs, tensioning devices and soft headspans are outside this release.",
+    "New construction only; not a retrofit/attach-to-existing-line tool.",
+    "CEE remains a railway dependency even if using P&W templates; P&W itself remains optional."
+  ],
+  "user_instance_modified": false,
+  "user_saves_modified": false,
+  "protocol": "rail-alpha-5"
+}

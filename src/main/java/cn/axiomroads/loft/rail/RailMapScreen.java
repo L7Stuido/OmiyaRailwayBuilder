@@ -1,0 +1,572 @@
+package cn.axiomroads.loft.rail;
+
+import cn.axiomroads.loft.core.*;
+import cn.axiomroads.loft.core.RailMapGeometry.*;
+import cn.axiomroads.loft.core.RailPath.V;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.nbt.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import org.joml.Quaternionf;
+import org.lwjgl.glfw.GLFW;
+import java.nio.file.*;
+import java.io.IOException;
+import java.util.*;
+import java.util.function.*;
+
+/** Full-screen railway drafting. Drawing never constructs a RailPlan or mutates the world. */
+public final class RailMapScreen extends Screen {
+    public interface Host {
+        void apply(CompoundTag settings,boolean survey);
+        CompoundTag continueDraft(CompoundTag draft);
+        CompoundTag branchDraft(CompoundTag draft,BlockPos pos,int turn,V forward);
+        default CompoundTag branchDraft(CompoundTag draft,RailAnchors.Anchor anchor,int turn){return branchDraft(draft,anchor.pos(),turn,anchor.tangent());}
+        RailPath path(CompoundTag settings);
+        void buildSelected(CompoundTag draft,String ids);
+        default CompoundTag continueAt(CompoundTag draft,BlockPos pos){return RailProject.extend(draft,RailAnchors.capture(Minecraft.getInstance().level,pos),0);}
+        default CompoundTag overhead(CompoundTag draft,BlockPos from,BlockPos to){throw new IllegalStateException("缺少网架模板");}
+        default void buildCivil(CompoundTag draft,String ids){throw new IllegalStateException("未连接施工工具");}
+        default CompoundTag groupOverhead(CompoundTag draft,String ids){throw new IllegalStateException("未连接施工工具");}
+        void refresh(); void build(); void undo(); void redo();
+        String feedback(); List<RailTerrain.Segment> segments(); double[] bounds();
+        List<RailPlan.Conflict> conflicts();
+        default RailPlan checkedPlan(){return null;}
+        void closed(CompoundTag draft);
+    }
+    private final Host host;private final RailMapDocument doc;private final RailMapTiles tiles;
+    private final double[] routeBounds;
+    private View view;private List<Key> visible=List.of();private RailPath path;
+    private List<List<V>> inactiveLines=List.of();
+    private CompoundTag lastProject;
+    private List<V> polyline=List.of();private String geometryError="",message="";
+    private int panel,mapX,mapY,mapW,mapH,profileY,profileH,tab,selected=-1,dragging=-1,revision=-1,applied=-1;
+    private boolean drawing,sidebar;private int sidebarScroll;private long lastGeometry;
+    private int contour=10,gradeIndex;private double firstY,gradeStation=100,nextGrade,vertical=40,legLength=100,legAngle=30;
+    private String fileName="我的线路";private List<String> files=List.of();private int fileIndex;
+    private Button buildButton;private EditBox nameBox,radiusBox;private int conflictIndex;
+    public RailMapScreen(CompoundTag initial,Host host) {
+        super(Component.literal("二维铁路定线"));this.host=host;doc=new RailMapDocument(initial);tiles=new RailMapTiles();
+        double[] limits;try{limits=host.bounds();}catch(RuntimeException ex){limits=new double[]{-3,3};}routeBounds=limits;
+        var mc=Minecraft.getInstance();firstY=mc.player==null?64.5:Math.floor(mc.player.getY())+.5;
+        var p=doc.state().points();if(!p.isEmpty()){firstY=p.getFirst().y();selected=p.size()>2?Math.clamp(initial.getInt("RailSelectedBend"),1,p.size()-2):0;}
+        double x=p.isEmpty()?mc.player.getX():p.getFirst().x(),z=p.isEmpty()?mc.player.getZ():p.getFirst().z();view=new View(x,z,1);drawing=p.isEmpty()||branchDrawing();
+    }
+    @Override public boolean isPauseScreen(){return false;}
+    @Override public void renderBackground(GuiGraphics g,int x,int y,float partial){} // No world blur or panorama.
+    @Override protected void init() {
+        closeMenu();
+        if(scene){
+            button("返回二维图",8,8,108,()->{scene=false;rebuild();});
+            button("确认架网",120,8,100,()->{host.build();scene=false;rebuild();});return;
+        }
+        panel=Math.min(224,Math.max(178,width/4));mapX=panel+8;mapY=53;mapW=Math.max(32,width-mapX-8);
+        profileH=Math.min(130,Math.max(72,height/4));profileY=height-profileH-43;mapH=Math.max(32,profileY-mapY-6);
+        int toolW=(width-36)/6;
+        button("仅存草稿",8,7,toolW,()->onClose());
+        button("应用返回",12+toolW,7,toolW,()->{if(apply(false))onClose();});
+        button("勘测检查",16+toolW*2,7,toolW,()->apply(true));
+        buildButton=button("施工",20+toolW*3,7,toolW,()->{if(applied!=doc.revision()){message="线路有未应用修改，请先点击勘测检查";return;}host.build();});
+        button("施工撤销",24+toolW*4,7,toolW,host::undo);button("施工重做",28+toolW*5,7,toolW,host::redo);
+        int navW=(mapW-12)/4;
+        button("定位线",mapX,31,navW,this::fit);
+        button("定位人",mapX+navW+4,31,navW,()->{if(minecraft.player!=null)view=new View(minecraft.player.getX(),minecraft.player.getZ(),view.scale());});
+        button("刷新",mapX+(navW+4)*2,31,navW,()->tiles.refresh(visible,false));
+        button("远处",mapX+(navW+4)*3,31,navW,()->tiles.refresh(visible,true));
+        for(int i=0;i<6;i++){final int t=i;button(new String[]{"点","平面","纵断","文件","网架","股道"}[i],8+i*(panel-8)/6,34,(panel-12)/6,()->{tab=t;sidebarScroll=0;rebuild();});}
+        radiusBox=null;sidebar=true;switch(tab){case 0->pointOptions();case 1->alignmentOptions();case 2->gradeOptions();case 3->fileOptions();case 4->bridgeOptions();default->laneOptions();}sidebar=false;
+    }
+    private void rebuild(){clearWidgets();init();}
+    private Button button(String title,int x,int y,int w,Runnable action){if(sidebar)y-=sidebarScroll;var b=addRenderableWidget(Button.builder(Component.literal(title),unused->{try{action.run();}catch(RuntimeException e){message=Objects.toString(e.getMessage(),"操作失败");}}).bounds(x,y,w,20).build());if(sidebar)b.visible=y>=60&&y+20<=height-42;return b;}
+    private void label(GuiGraphics g,String text,int y){g.drawString(font,text,10,y-sidebarScroll,0xffcad6d1,false);}
+    private EditBox field(String title,int y,String value,Consumer<String> accept) {
+        y-=sidebarScroll;var box=new EditBox(font,74,y,panel-82,18,Component.literal(title));box.visible=y>=60&&y+18<=height-42;box.setMaxLength(64);box.setValue(value);box.setResponder(s->{if(s.isBlank()||s.equals("-")||s.equals("."))return;try{accept.accept(s);message="";}catch(RuntimeException ex){message=Objects.toString(ex.getMessage(),"参数无效");}});addRenderableWidget(box);return box;
+    }
+    private void number(String title,int y,double value,DoubleConsumer action){field(title,y,fmt(value),s->{double v=Double.parseDouble(s);if(!Double.isFinite(v))throw new IllegalArgumentException("请输入有限数值");action.accept(v);});}
+    private String fmt(double d){return String.format(Locale.ROOT,"%.3f",d).replaceAll("0+$","").replaceAll("\\.$","");}
+    private void change(RailMapDocument.State s){doc.change(s);}
+    private void spec(Consumer<CompoundTag> edit){var t=RailAlignmentIO.save(doc.state().alignment());edit.accept(t);change(doc.state().alignment(RailAlignmentIO.load(t)));}
+    private boolean branchDrawing(){return doc.junction()&&doc.state().alignment().mode()==2;}
+    private void pointOptions() {
+        if(branchDrawing()){
+            button(drawing?"绘制支线中 · 点击暂停":"继续绘制支线",8,63,panel-16,()->{drawing=!drawing;rebuild();});
+            button("撤销绘制",8,88,(panel-20)/2,()->{doc.undo();rebuild();});
+            button("重做绘制",panel/2+2,88,(panel-20)/2,()->{doc.redo();rebuild();});
+            return;
+        }
+        button(drawing?"绘点中：点击地图添加":"移动中：拖动控制点",8,63,panel-16,()->{drawing=!drawing;rebuild();});
+        button("上一点",8,87,62,()->{selected=Math.max(0,selected-1);rebuild();});button("下一点",74,87,62,()->{selected=Math.min(doc.state().points().size()-1,selected+1);rebuild();});
+        button("删除",140,87,panel-148,this::deletePoint);
+        var points=doc.state().points();
+        if(selected>=0&&selected<points.size()) {
+            V p=points.get(selected);number("X",119,Math.floor(p.x()),v->editPoint(v+.5,null,null));number("Y",143,Math.floor(p.y()),v->editPoint(null,v+.5,null));number("Z",167,Math.floor(p.z()),v->editPoint(null,null,v+.5));
+        }
+        number("新点 Y",195,Math.floor(firstY),v->firstY=Math.floor(v)+.5);
+        button("编辑撤销",8,222,(panel-20)/2,()->{doc.undo();rebuild();});button("编辑重做",panel/2+2,222,(panel-20)/2,()->{doc.redo();rebuild();});
+        button("清空草稿路径",8,246,panel-16,()->{change(doc.state().points(List.of()));selected=-1;drawing=true;rebuild();});
+        button("等高距："+contour+"m",8,270,panel-16,()->{contour=switch(contour){case 2->5;case 5->10;case 10->20;default->2;};rebuild();});
+        button("定位下一处红色冲突",8,294,panel-16,()->{var cs=conflicts();if(cs.isEmpty()){message="当前无已检查的冲突点；修改线路后先勘测检查";return;}var c=cs.get(conflictIndex++%cs.size());view=new View(c.pos().getX()+.5,c.pos().getZ()+.5,Math.max(2,view.scale()));message=c.pos().toShortString()+"："+c.reason();});
+    }
+    private void editPoint(Double x,Double y,Double z){var points=new ArrayList<>(doc.state().points());if(selected<0||selected>=points.size())return;var p=points.get(selected);points.set(selected,RailMapDocument.grid(x==null?p.x():x,y==null?p.y():y,z==null?p.z():z));change(doc.state().points(points));}
+    private void deletePoint(){if(branchDrawing())return;var points=new ArrayList<>(doc.state().points());if(selected<0||selected>=points.size())return;points.remove(selected);selected=Math.min(selected,points.size()-1);change(doc.state().points(points));rebuild();}
+    private void alignmentOptions() {
+        var s=doc.state().alignment();
+        double selectedRadius=doc.radius(selected);
+        button(new String[]{"贝塞尔控制点","交点＋固定半径","逐段延伸"}[s.mode()],8,63,panel-16,()->{spec(t->t.putInt("Mode",(s.mode()+1)%3));rebuild();});
+        addRenderableWidget(new AbstractSliderButton(8,89-sidebarScroll,panel-16,20,Component.empty(),(selectedRadius-100)/2900) {
+            protected void updateMessage(){setMessage(Component.literal("半径 R"+Math.round(100+value*2900)+"m"));}
+            protected void applyValue(){double r=Math.round(100+value*2900);doc.radius(selected,r,false);if(radiusBox!=null)radiusBox.setValue(fmt(r));message="";}
+            @Override public void renderWidget(GuiGraphics g,int x,int y,float partial){value=(doc.radius(selected)-100)/2900;updateMessage();super.renderWidget(g,x,y,partial);}
+            {updateMessage();visible=getY()>=60&&getY()+20<=RailMapScreen.this.height-42;}
+        });
+        radiusBox=field("半径 m",113,fmt(selectedRadius),v->doc.radius(selected,Double.parseDouble(v),false));
+        button("所有交点使用此半径",8,137,panel-16,()->doc.radius(selected,doc.radius(selected),true));
+        number("缓和长",164,s.transition(),v->spec(t->t.putDouble("Transition",v)));
+        button((s.mode()==0?doc.state().snap():s.quantize())?"方向档位对齐：开":"方向档位对齐：关",8,188,panel-16,()->{if(s.mode()==0){var a=doc.state();change(new RailMapDocument.State(a.points(),a.alignment(),a.grade(),a.cant(),a.overrideGrade(),!a.snap()));}else spec(t->t.putBoolean("Quantize",!s.quantize()));rebuild();});
+        if(s.mode()==2) {
+            number("起始档",216,s.headingStep(),v->spec(t->t.putInt("Heading",(int)v)));
+            number("直线长",240,legLength,v->legLength=v);number("弯道角",264,legAngle,v->legAngle=v);
+            button("加直线",8,288,(panel-20)/2,()->addLeg(false));button("加圆弧",panel/2+2,288,(panel-20)/2,()->addLeg(true));
+            button("删除最后一段（"+s.legs().size()+"）",8,312,panel-16,()->{spec(t->{var a=t.getList("Legs",10);if(!a.isEmpty())a.remove(a.size()-1);t.put("Legs",a);});rebuild();});
+        }else {
+            number("超高角",218,doc.state().cant(),v->{var a=doc.state();change(new RailMapDocument.State(a.points(),a.alignment(),a.grade(),v,a.overrideGrade(),a.snap()));});
+            button(s.autoCant()?"弯道自动内倾：开":"弯道自动内倾：关",8,242,panel-16,()->{spec(t->t.putBoolean("AutoCant",!s.autoCant()));rebuild();});
+            number("超高渐变",270,s.cantRamp(),v->spec(t->t.putDouble("CantRamp",v)));
+        }
+    }
+    private void addLeg(boolean arc){try{spec(t->{var legs=t.getList("Legs",10);var n=new CompoundTag();n.putBoolean("Arc",arc);n.putDouble("Length",legLength);n.putDouble("Angle",legAngle);n.putDouble("Radius",doc.state().alignment().radius());n.putDouble("Transition",doc.state().alignment().transition());legs.add(n);t.put("Legs",legs);});rebuild();}catch(RuntimeException ex){message=ex.getMessage();}}
+    private void gradeOptions() {
+        var a=doc.state();number("首段 ‰",67,a.grade(),v->{var s=doc.state();var spec=s.alignment();if(!spec.grades().isEmpty()){var t=RailAlignmentIO.save(spec);t.getList("Grades",10).getCompound(0).putDouble("Grade",v);spec=RailAlignmentIO.load(t);}change(new RailMapDocument.State(s.points(),spec,v,s.cant(),s.overrideGrade(),s.snap()));});
+        button(a.overrideGrade()?"贝塞尔指定坡度：开":"贝塞尔指定坡度：关",8,91,panel-16,()->{var s=doc.state();change(new RailMapDocument.State(s.points(),s.alignment(),s.grade(),s.cant(),!s.overrideGrade(),s.snap()));rebuild();});
+        number("起点 Y",119,a.points().isEmpty()?Math.floor(firstY):Math.floor(a.points().getFirst().y()),v->{firstY=Math.floor(v)+.5;if(!doc.state().points().isEmpty()){var p=new ArrayList<>(doc.state().points());var f=p.getFirst();p.set(0,new V(f.x(),firstY,f.z()));change(doc.state().points(p));}});
+        number("变坡里程",151,gradeStation,v->gradeStation=v);number("变坡后 ‰",175,nextGrade,v->nextGrade=v);number("竖曲线长",199,vertical,v->vertical=v);
+        button("添加／更新变坡点",8,223,panel-16,()->{try{
+            if(doc.state().alignment().mode()==0)throw new IllegalArgumentException("分段坡度请先选择交点定线或逐段延伸");
+            var gs=new ArrayList<>(doc.state().alignment().grades());gs.removeIf(g->g.station()==0||Math.abs(g.station()-gradeStation)<.01);gs.add(new RailAlignment.Grade(0,doc.state().grade(),0));gs.add(new RailAlignment.Grade(gradeStation,nextGrade,vertical));gs.sort(Comparator.comparingDouble(RailAlignment.Grade::station));
+            spec(t->{var list=new ListTag();for(var g:gs){var n=new CompoundTag();n.putDouble("Station",g.station());n.putDouble("Grade",g.perMille());n.putDouble("Vertical",g.verticalLength());list.add(n);}t.put("Grades",list);});rebuild();
+        }catch(RuntimeException e){message=e.getMessage();}});
+        button("选下一个变坡点",8,247,panel-16,()->{var gs=doc.state().alignment().grades();if(gs.size()>1){gradeIndex=1+(gradeIndex%(gs.size()-1));var g=gs.get(gradeIndex);gradeStation=g.station();nextGrade=g.perMille();vertical=g.verticalLength();rebuild();}});
+        button("删除该里程变坡点",8,271,panel-16,()->{spec(t->{var gs=t.getList("Grades",10);gs.removeIf(n->Math.abs(((CompoundTag)n).getDouble("Station")-gradeStation)<.01);t.put("Grades",gs);});rebuild();});
+        number("超高角",299,a.cant(),v->{var s=doc.state();change(new RailMapDocument.State(s.points(),s.alignment(),s.grade(),v,s.overrideGrade(),s.snap()));});
+        button(a.alignment().autoCant()?"弯道自动内倾：开":"弯道自动内倾：关",8,323,panel-16,()->{spec(t->t.putBoolean("AutoCant",!doc.state().alignment().autoCant()));rebuild();});
+        number("超高渐变",351,a.alignment().cantRamp(),v->spec(t->t.putDouble("CantRamp",v)));
+    }
+    private Path directory(){return net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("axiom-connected-loft/map-routes");}
+    private Path file(){String n=fileName.strip();if(!n.matches("[\\p{L}\\p{N} _.-]{1,64}")||n.equals(".")||n.equals("..")||n.endsWith(".")||n.matches("(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?"))throw new IllegalArgumentException("文件名请用文字、数字、空格或短横线");return directory().resolve(n+".snbt");}
+    private void switchDraft(CompoundTag next){
+        routeQuery++;
+        doc.switchRoute(next);selected=doc.state().points().isEmpty()?-1:0;
+        drawing=selected<0||branchDrawing();applied=-1;
+        if(selected>=0){firstY=doc.state().points().getFirst().y();fit();}
+        rebuild();
+    }
+    private String batchIds="1,2";
+    private int pickTurn;
+    private List<BlockPos> junctions=List.of();
+    private int nodeRefresh;
+    private Set<BlockPos> historyNodes=Set.of();
+    private RailPlan nodePlan;
+    private Map<BlockPos,RailAnchors.Anchor> plannedNodes=Map.of();
+    private int historyPage,routeQuery;
+    private void query(int page,Junction node,Consumer<CompoundTag> accept){
+        if(!minecraft.getConnection().hasChannel(RailMapPackets.RouteQuery.TYPE))throw new IllegalArgumentException("请同步安装支持施工历史的服务端版本");
+        int id=++routeQuery;var dimension=tiles.dimension;
+        RailMapPackets.routes=result->{
+            if(routeQuery!=id||id!=result.sequence()||!tiles.session.equals(result.session())||!tiles.valid())return;
+            if(!result.error().isEmpty()){message=result.error();return;}
+            try{accept.accept(result.data());}catch(RuntimeException ex){message=ex.getMessage();}
+        };
+        net.neoforged.neoforge.network.PacketDistributor.sendToServer(new RailMapPackets.RouteQuery(tiles.session,id,dimension,page,
+            node==null?null:node.pos(),node==null?0:node.forward().x(),node==null?0:node.forward().z()));
+    }
+    private void readHistory(){
+        query(historyPage,null,entry->{
+            var draft=entry.getCompound("Draft");switchDraft(draft);
+            var positions=new HashSet<BlockPos>();if(entry.getBoolean("Built"))for(long p:entry.getLongArray("Nodes"))positions.add(BlockPos.of(p));
+            historyNodes=positions;refreshNodes();historyPage=(entry.getInt("Page")+1)%entry.getInt("Count");
+            message=String.format(Locale.ROOT,"施工历史 %d/%d · %.1f 米%s",entry.getInt("Page")+1,entry.getInt("Count"),entry.getDouble("Length"),entry.getBoolean("Built")?"":" · 已撤销");
+        });
+    }
+    private boolean loaded(BlockPos pos){return minecraft.level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)!=null;}
+    private void refreshNodes(){
+        var a=view.world(0,0,mapW,mapH);var b=view.world(mapW,mapH,mapW,mapH);
+        var center=minecraft.player.chunkPosition();
+        int radius=minecraft.options.getEffectiveRenderDistance()+2;
+        int x0=Math.max(center.x-radius,(int)Math.floor(Math.min(a.x(),b.x())/16));
+        int x1=Math.min(center.x+radius,(int)Math.floor(Math.max(a.x(),b.x())/16));
+        int z0=Math.max(center.z-radius,(int)Math.floor(Math.min(a.z(),b.z())/16));
+        int z1=Math.min(center.z+radius,(int)Math.floor(Math.max(a.z(),b.z())/16));
+        var nodes=new LinkedHashSet<BlockPos>();
+        var checked=applied==doc.revision()?host.checkedPlan():null;
+        if(checked!=nodePlan){nodePlan=checked;plannedNodes=checked==null?Map.of():checked.plannedJunctions();}
+        for(var pos:plannedNodes.keySet())if(!loaded(pos)||minecraft.level.getBlockEntity(pos)==null)nodes.add(pos);
+        for(int x=x0;x<=x1;x++)for(int z=z0;z<=z1;z++){
+            var chunk=minecraft.level.getChunkSource().getChunkNow(x,z);if(chunk==null)continue;
+            for(var be:chunk.getBlockEntities().values())
+                if(be instanceof com.lhwdev.minecraft.railx.flexiTrack.FlexiTrackBlockEntity track&&!track.getConnections().isEmpty())nodes.add(be.getBlockPos());
+        }
+        for(var pos:historyNodes)if(!loaded(pos))nodes.add(pos);
+        junctions=List.copyOf(nodes);
+    }
+    private void pickBranch(int turn){
+        if(selected>=0&&selected<doc.state().points().size()){
+            var p=doc.state().points().get(selected);var cursor=screen(p.x(),p.z());var node=nodeAt(cursor.x(),cursor.z());
+            if(node!=null){startBranch(node,turn);return;}
+        }
+        refreshNodes();pickTurn=turn;message="点击轨道节点，绿色为已铺设，青色为已检查的草稿";
+    }
+    private boolean scene;
+    public boolean showsWorld(){return scene;}
+    RailPlan scenePlan(){return scene&&applied==doc.revision()?host.checkedPlan():null;}
+    private int frameIndex;
+    private void spanOptions(RailSpanGroup group,int top){
+        var plan=host.checkedPlan();if(plan==null||plan.spanStations.isEmpty())return;
+        frameIndex=Math.clamp(frameIndex,0,plan.spanStations.size()-1);
+        int index=frameIndex;
+        var current=group.frames().getOrDefault(index,new RailSpanGroup.Frame(group.split(),0));
+        button("选择门架 "+(index+1)+" / "+plan.spanStations.size(),8,top,panel-16,()->{
+            frameIndex=(index+1)%plan.spanStations.size();var p=plan.spanStations.get(frameIndex);
+            view=new View(p.x(),p.z(),view.scale());rebuild();
+        });
+        button(current.split()?"此架 · 分股立柱":"此架 · 共用横梁",8,top+22,panel-16,()->setFrame(group,index,new RailSpanGroup.Frame(!current.split(),current.foot())));
+        button("柱位 −1",8,top+44,(panel-20)/2,()->setFrame(group,index,new RailSpanGroup.Frame(current.split(),current.foot()-1)));
+        button("柱位 +1",panel/2+2,top+44,(panel-20)/2,()->setFrame(group,index,new RailSpanGroup.Frame(current.split(),current.foot()+1)));
+        if(!plan.stretchRows.isEmpty()){
+            int row=Math.max(0,group.row());
+            button("横杆 "+plan.stretchRows.get(Math.min(row,plan.stretchRows.size()-1)),8,top+66,panel-16,()->setGroup(new RailSpanGroup(group.peers(),group.split(),(row+1)%plan.stretchRows.size(),group.frames(),0)));
+        }
+        button("恢复此架自动柱位",8,top+88,panel-16,()->setFrame(group,index,null));
+    }
+    private void setFrame(RailSpanGroup group,int index,RailSpanGroup.Frame frame){
+        var edits=new HashMap<>(group.frames());if(frame==null)edits.remove(index);else edits.put(index,frame);
+        setGroup(new RailSpanGroup(group.peers(),group.split(),group.row(),edits,0));
+    }
+    private void setGroup(RailSpanGroup group){
+        var previous=settings();var draft=previous.copy();draft.put("RailSpanGroup",group.save());doc.switchRoute(draft);
+        if(!apply(true)||host.checkedPlan()==null||host.checkedPlan().hasConflicts()){
+            String reason=host.feedback();doc.switchRoute(previous);apply(true);message=reason;
+        }
+        rebuild();
+    }
+    private void bridgeOptions(){
+        var b=doc.bridge();
+        button(b.enabled()?"关闭脚座微调":"启用脚座微调",8,64,panel-16,()->{doc.bridge(new RailPlacement.Bridge(!b.enabled(),b.setback(),b.along(),b.lateral(),b.yaw(),b.lockLeft(),b.precise()));rebuild();});
+        button("网架侧别 · "+doc.side().label,8,b.enabled()?244:92,panel-16,()->{doc.side(doc.side().next());rebuild();});
+        var group=RailSpanGroup.load(settings().getCompound("RailSpanGroup"));
+        int start=b.enabled()?270:118;
+        if(settings().contains("RailExisting")){
+            button("三维预览",8,start,panel-16,()->{
+                if(!apply(true)||host.checkedPlan()==null)throw new IllegalArgumentException("请先完成网架勘测");
+                scene=true;rebuild();
+            });start+=24;
+        }
+        if(!group.peers().isEmpty())spanOptions(group,start);
+        if(!b.enabled())return;
+        number("最小退距",96,b.setback(),v->updateBridge(0,v));
+        number("纵移",120,b.precise()?b.along()*16:b.along(),v->updateBridge(1,b.precise()?v/16:v));
+        number("横移",144,b.precise()?b.lateral()*16:b.lateral(),v->updateBridge(2,b.precise()?v/16:v));
+        number("偏航",168,b.precise()?b.yaw()*256/360:b.yaw(),v->updateBridge(3,b.precise()?v*360/256:v));
+        button(b.precise()?(b.lockLeft()?"旋转轴：左柱脚":"旋转轴：右柱脚"):(b.lockLeft()?"解锁左柱脚":"锁定左柱脚"),8,194,panel-16,()->{var current=doc.bridge();doc.bridge(new RailPlacement.Bridge(true,current.setback(),current.along(),current.lateral(),current.yaw(),!current.lockLeft(),current.precise()));rebuild();});
+        button(b.precise()?"整架精调 · 1/16 格 / 256 向":"原生档位 · 切换整架精调",8,218,panel-16,()->{
+            var c=doc.bridge();doc.bridge(new RailPlacement.Bridge(true,c.setback(),c.along(),c.lateral(),c.precise()?Math.clamp(c.yaw(),-45,45):c.yaw(),c.lockLeft(),!c.precise()));rebuild();
+        });
+    }
+    private void updateBridge(int field,double value){
+        var b=doc.bridge();doc.bridge(new RailPlacement.Bridge(true,field==0?value:b.setback(),field==1?value:b.along(),field==2?value:b.lateral(),field==3?value:b.yaw(),b.lockLeft(),b.precise()));
+    }
+    private record Junction(BlockPos pos,V forward) {}
+    private Junction menuNode;
+
+    private boolean rightDown,rightDragged;
+    private double rightX,rightY;
+
+    private Junction nodeAt(double x,double y){
+        var world=view.world(x-mapX,y-mapY,mapW,mapH);
+        var look=minecraft.player.getLookAngle();V forward=new V(look.x,0,look.z);
+        double refY=minecraft.player.getY(),near=Double.POSITIVE_INFINITY;
+        if(path!=null)for(int i=0;i<polyline.size();i++){
+            var p=polyline.get(i);double d=Math.hypot(p.x()-world.x(),p.z()-world.z());
+            if(d<near&&d<12){near=d;refY=p.y();forward=path.frame(path.length()*i/(polyline.size()-1),0,0,false,0).tangent();}
+        }
+        double tolerance=8/view.scale(),best=Double.POSITIVE_INFINITY;
+        BlockPos found=null;
+        refreshNodes();
+        for(var pos:junctions){
+            double d=Math.hypot(pos.getX()+.5-world.x(),pos.getZ()+.5-world.z());
+            double score=d+.01*Math.abs(pos.getY()-refY);
+            if(d<=tolerance&&score<best){found=pos;best=score;}
+        }
+        return found==null?null:new Junction(found,forward);
+    }
+    private final List<Button> contextButtons=new ArrayList<>();
+    private BlockPos retrofitStart;
+    private RailExistingRoute waypoints=RailExistingRoute.EMPTY;
+    private void closeMenu(){
+        for(var item:contextButtons)removeWidget(item);
+        contextButtons.clear();menuNode=null;
+    }
+    private void openMenu(double x,double y){
+        closeMenu();
+        var closest=nodeAt(x,y);
+        var world=view.world(x-mapX,y-mapY,mapW,mapH);
+        var candidates=new ArrayList<Junction>();
+        // A column scan happens only on a click. Ordinary hand-laid tracks can have no block entity.
+        int bx=(int)Math.floor(world.x()),bz=(int)Math.floor(world.z());
+        var level=minecraft.level;
+        if(loaded(new BlockPos(bx,0,bz))){
+            var chunk=level.getChunk(bx>>4,bz>>4);
+            for(int h=level.getMinBuildHeight();h<level.getMaxBuildHeight();h++){
+                var pos=new BlockPos(bx,h,bz);
+                if(chunk.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock)
+                    candidates.add(new Junction(pos,closest==null?RailPlan.point(minecraft.player.getLookAngle()):closest.forward()));
+            }
+        }
+        if(closest!=null){
+            var center=closest.pos();
+            for(var pos:junctions)if(pos.getX()==center.getX()&&pos.getZ()==center.getZ()&&candidates.stream().noneMatch(n->n.pos().equals(pos)))
+                candidates.add(new Junction(pos,closest.forward()));
+        }
+        if(candidates.isEmpty()){message="请右键轨道或彩色节点";return;}
+        candidates.sort(Comparator.comparingDouble(n->n.pos().distToCenterSqr(world.x(),minecraft.player.getY(),world.z())));
+        showNodeMenu(candidates,0,x,y);
+    }
+    private void showNodeMenu(List<Junction> candidates,int index,double x,double y){
+        closeMenu();var node=candidates.get(index);var pos=node.pos();menuNode=node;
+        int w=Math.min(mapW,148);
+        int left=Math.clamp((int)x,mapX,mapX+mapW-w);
+        var actions=new LinkedHashMap<String,Runnable>();
+        var entity=minecraft.level.getBlockEntity(pos);
+        var track=entity instanceof com.simibubi.create.content.trains.track.TrackBlockEntity t?t:null;
+        boolean flex=entity instanceof com.lhwdev.minecraft.railx.flexiTrack.FlexiTrackBlockEntity;
+        if(candidates.size()>1){
+            String dir=track==null||track.getConnections().isEmpty()?"直轨":direction(track.getConnections().values().iterator().next().axes.getFirst());
+            actions.put("Y "+pos.getY()+" · "+dir+" · "+(index+1)+"/"+candidates.size(),()->showNodeMenu(candidates,(index+1)%candidates.size(),x,y));
+        }
+        if(plannedNodes.containsKey(pos)||historyNodes.contains(pos)||flex&&track.getConnections().size()==2){
+            actions.put("向左分岔",()->startBranch(node,1));actions.put("向右分岔",()->startBranch(node,-1));
+        }
+        if(minecraft.level.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock){
+            actions.put("设为补网起点",()->{retrofitStart=pos;waypoints=RailExistingRoute.EMPTY;closeMenu();message="已选起点 "+pos.toShortString()+"，右键终点";});
+            if(retrofitStart!=null&&!retrofitStart.equals(pos)){
+                actions.put("至此预览补网",()->{
+                    var next=host.overhead(settings(),retrofitStart,pos);
+                    if(waypoints.active()){
+                        var route=extendWaypoints(pos);next.put("RailExisting",route.save());
+                        RailProject.points(next,route.edges().getFirst().entry(),route.edges().getLast().exit());
+                    }
+                    retrofitStart=null;waypoints=RailExistingRoute.EMPTY;switchDraft(next);apply(true);
+                });
+                actions.put("经此股道",()->{waypoints=extendWaypoints(pos);retrofitStart=pos;closeMenu();message="已指定股道，继续右键选终点";});
+            }
+            if(flex&&track.getConnections().size()==1)actions.put("从此端续建",()->{switchDraft(host.continueAt(settings(),pos));message="已继承端点、方向与坡度";});
+        }
+        int top=Math.clamp((int)y,mapY,Math.max(mapY,mapY+mapH-actions.size()*21));
+        for(var action:actions.entrySet()){contextButtons.add(button(action.getKey(),left,top,w,action.getValue()));top+=21;}
+    }
+    private RailExistingRoute extendWaypoints(BlockPos pos){
+        var edges=new ArrayList<>(waypoints.edges());edges.addAll(RailExistingRoute.between(minecraft.level,retrofitStart,pos).edges());
+        return new RailExistingRoute(edges);
+    }
+    private static String direction(net.minecraft.world.phys.Vec3 axis){
+        return Math.round(Math.toDegrees(Math.atan2(axis.x,axis.z)))+"°";
+    }
+    private void startBranch(Junction node,int turn){
+        if(node==null)throw new IllegalArgumentException("请点击单线的中间轨道节点；草稿线路先点「勘测检查」");
+        closeMenu();
+        var planned=plannedNodes.get(node.pos());
+        if(planned!=null&&(!loaded(node.pos())||minecraft.level.getBlockEntity(node.pos())==null)){
+            var next=host.branchDraft(settings(),planned.facing(node.forward()),turn);
+            RailProject.linkBranch(next,doc.activeId());
+            beginBranch(next);message="点击支线第一点；施工将一并生成主线和支线";
+        }else if(historyNodes.contains(node.pos())&&!loaded(node.pos())){
+            query(0,node,t->beginBranch(host.branchDraft(settings(),RailAnchors.load(t).start(),turn)));
+        }else beginBranch(host.branchDraft(settings(),node.pos(),turn,node.forward()));
+    }
+    private void beginBranch(CompoundTag next){
+        var draftPath=host.path(next);RailProject.points(next,draftPath.at(0),draftPath.at(draftPath.length()));
+        next.getList("PathPoints",10).remove(1);
+        var originalView=view;
+        pickTurn=0;tab=0;sidebarScroll=0;switchDraft(next);view=originalView;
+        drawing=true;selected=0;message="已选分岔点，请在所选一侧点击支线第一点";rebuild();
+    }
+    private int laneCount=2;
+    private double laneSpacing=5;
+    private String selectedIds(){
+        var routes=RailProject.routes(settings());var ids=new ArrayList<String>();
+        var project=settings().getCompound(RailProject.KEY);
+        var skipped=Arrays.stream(project.getIntArray("Skipped")).boxed().toList();
+        for(int id:routes.keySet())if(!skipped.contains(id)&&!routes.get(id).contains("RailExisting"))ids.add(Integer.toString(id+1));
+        if(ids.isEmpty())throw new IllegalArgumentException("请勾选至少一股");
+        return String.join(",",ids);
+    }
+    private void laneOptions(){
+        number("总股数",64,laneCount,v->{if(v!=Math.rint(v)||v<2||v>8)throw new IllegalArgumentException("股数为 2～8");laneCount=(int)v;});
+        number("中心间距",87,laneSpacing,v->laneSpacing=v);
+        button("由当前线生成平行股道",8,112,panel-16,()->{var current=view;switchDraft(RailProject.parallel(settings(),laneCount,laneSpacing));view=current;});
+        button("自由绘一股",8,136,(panel-20)/2,()->switchDraft(RailProject.slot(settings(),0,true)));
+        button("切换股道",panel/2+2,136,(panel-20)/2,()->switchDraft(RailProject.next(settings())));
+        button("① 铺所选轨道及轨基",8,163,panel-16,()->host.buildCivil(settings(),selectedIds()));
+        button("② 预览所选股道网架",8,187,panel-16,()->{var next=host.groupOverhead(settings(),selectedIds());switchDraft(next);apply(true);});
+        int y=214;var draft=settings();
+        var skipped=Arrays.stream(draft.getCompound(RailProject.KEY).getIntArray("Skipped")).boxed().collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+        for(var entry:RailProject.routes(draft).entrySet()){
+            int id=entry.getKey();if(entry.getValue().contains("RailExisting"))continue;
+            button((skipped.contains(id)?"□ ":"■ ")+(id==doc.activeId()?"当前股道 ":"股道 ")+(id+1),8,y,panel-16,()->{
+                if(!skipped.remove(id))skipped.add(id);
+                var next=settings();var project=next.getCompound(RailProject.KEY);
+                project.putIntArray("Skipped",skipped.stream().mapToInt(Integer::intValue).toArray());next.put(RailProject.KEY,project);
+                doc.switchRoute(next);rebuild();
+            });y+=22;
+        }
+    }
+    private void fileOptions() {
+        field("路径编号",345,batchIds,s->batchIds=s);
+        button("合并施工所选路径",8,369,panel-16,()->host.buildSelected(settings(),batchIds));
+        nameBox=field("线路名",67,fileName,s->fileName=s);
+        button("保存／更新线路",8,95,panel-16,()->{try{Files.createDirectories(directory());var target=file();var tmp=Files.createTempFile(directory(),"route-",".tmp");try{Files.writeString(tmp,settings().toString());Files.move(tmp,target,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(tmp);}message="线路已保存；模板继续使用 Axiom 当前配置";listFiles();}catch(IOException|RuntimeException e){message=e.getMessage();}});
+        button("读取此线路",8,119,panel-16,()->{try{var file=file();if(Files.size(file)>1_048_576)throw new IllegalArgumentException("线路文件过大");openFile(TagParser.parseTag(Files.readString(file)));}catch(Exception e){message=e.getMessage();}});
+        button("切换已保存文件",8,143,panel-16,()->{listFiles();if(!files.isEmpty()){fileName=files.get(fileIndex++%files.size());rebuild();}});
+        button("打开线路文件夹",8,167,panel-16,()->{try{Files.createDirectories(directory());net.minecraft.Util.getPlatform().openPath(directory());}catch(IOException e){message=e.getMessage();}});
+        button("读取旧版钢笔线路",8,191,panel-16,()->{try{openFile(NbtIo.readCompressed(directory().resolveSibling("rail-alignment.nbt"),NbtAccounter.create(8*1024*1024)));}catch(IOException ex){message="未找到可读取的旧版钢笔线路";}});
+        button("读取施工历史／下一条",8,215,panel-16,this::readHistory);
+        button("新路径",8,271,(panel-20)/2,()->switchDraft(RailProject.slot(settings(),0,true)));
+        button("切换路径",panel/2+2,271,(panel-20)/2,()->switchDraft(RailProject.next(settings())));
+        button("从上次终点续建",8,295,panel-16,()->switchDraft(host.continueDraft(settings())));
+        button("左分岔",8,319,(panel-20)/2,()->pickBranch(1));
+        button("右分岔",panel/2+2,319,(panel-20)/2,()->pickBranch(-1));
+    }
+    private void openFile(CompoundTag tag){
+        if(!tiles.dimension.toString().equals(tag.getString("RailDimension")))throw new IllegalArgumentException("线路文件维度不匹配");
+        historyNodes=Set.of();switchDraft(tag);message="已读取线路，应用后同步钢笔";
+    }
+    private void listFiles(){try{if(!Files.isDirectory(directory())){files=List.of();return;}try(var list=Files.list(directory())){files=list.map(p->p.getFileName().toString()).filter(s->s.endsWith(".snbt")).sorted().limit(128).map(s->s.substring(0,s.length()-5)).toList();}}catch(IOException e){message=e.getMessage();}}
+    private CompoundTag settings(){var tag=doc.encode(tiles.dimension.toString());tag.putInt("RailSelectedBend",Math.clamp(selected,1,14));return tag;}
+    private boolean apply(boolean survey){updateGeometry(true);if(branchDrawing()&&doc.state().points().size()==1){message="请先在地图上点击支线第一点";return false;}if(survey&&path==null){message=geometryError;return false;}try{host.apply(settings(),survey);applied=doc.revision();message=survey?"已应用线路，等待勘测／检查反馈":"已将控制点和属性同步到 Axiom；施工错误可继续在三维修正";return true;}catch(RuntimeException e){message=e.getMessage();return false;}}
+    private void updateGeometry(boolean force){if(!force&&(revision==doc.revision()||System.nanoTime()-lastGeometry<100_000_000))return;lastGeometry=System.nanoTime();revision=doc.revision();var current=settings();
+        var project=current.getCompound(RailProject.KEY);
+        if(!project.equals(lastProject)){
+            var lines=new ArrayList<List<V>>();
+            for(var value:RailProject.others(current))try{
+                var route=host.path(((CompoundTag)value).getCompound("Settings"));
+                var samples=new ArrayList<V>();int count=Math.max(1,(int)Math.ceil(route.length()/4));
+                for(int i=0;i<=count;i++)samples.add(route.at(route.length()*i/count));lines.add(samples);
+            }catch(IllegalArgumentException incomplete){}
+            inactiveLines=List.copyOf(lines);lastProject=project.copy();
+        }
+        if(branchDrawing()&&doc.state().points().size()==1){path=null;polyline=List.of();geometryError="";return;}
+        try{path=host.path(current);var line=new ArrayList<V>();int n=Math.max(2,Math.min(4096,(int)Math.ceil(path.length())));for(int i=0;i<=n;i++)line.add(path.at(path.length()*i/n));polyline=List.copyOf(line);geometryError="";}catch(RuntimeException e){path=null;polyline=List.of();geometryError=e.getMessage();}}
+    private void fit(){updateGeometry(true);var p=polyline.isEmpty()?doc.state().points():polyline;if(p.isEmpty())return;double x1=p.stream().mapToDouble(V::x).min().orElse(0),x2=p.stream().mapToDouble(V::x).max().orElse(0),z1=p.stream().mapToDouble(V::z).min().orElse(0),z2=p.stream().mapToDouble(V::z).max().orElse(0);view=new View((x1+x2)/2,(z1+z2)/2,Math.clamp(Math.min(mapW/Math.max(64,x2-x1+48),mapH/Math.max(64,z2-z1+48)),.02,16));}
+    @Override public void tick(){if(!tiles.valid()){onClose();return;}host.refresh();updateGeometry(false);if(nodeRefresh++%20==0)refreshNodes();visible=view.visible(mapW,mapH);tiles.tick(visible);if(buildButton!=null)buildButton.active=path!=null&&applied==doc.revision();}
+    @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partial) {
+        if(scene){super.render(g,mouseX,mouseY,partial);g.drawString(font,"绿：伸缩横梁　蓝：网架　黄：接触线",8,34,0xffffffff,true);return;}
+        g.fill(0,0,width,height,0xff151d24);g.fill(4,57,panel,height-42,new int[]{0xff233844,0xff343049,0xff263c38,0xff403529,0xff303f2f,0xff263a52}[tab]);g.fill(mapX,mapY,mapX+mapW,mapY+mapH,0xff30312e);
+        g.enableScissor(mapX,mapY,mapX+mapW,mapY+mapH);
+        for(var key:visible){var tile=tiles.cache.get(key);if(tile==null)continue;var a=screen(key.originX(),key.originZ());int x=(int)Math.floor(a.x()),y=(int)Math.floor(a.z()),size=(int)Math.ceil(key.span()*view.scale())+1;g.blit(tile.texture,x,y,size,size,0,0,32,32,32,32);
+            for(var c:tile.contours(contour)){var p=screen(key.originX()+c.x1(),key.originZ()+c.z1());var q=screen(key.originX()+c.x2(),key.originZ()+c.z2());line(g,p.x(),p.z(),q.x(),q.z(),c.height()%(contour*5)==0?0xffb7b797:0x887b896e,1);}
+        }
+        drawRoute(g);var controls=doc.state().points();for(int i=0;i<controls.size();i++){var p=screen(controls.get(i).x(),controls.get(i).z());if(i>0){var q=screen(controls.get(i-1).x(),controls.get(i-1).z());line(g,p.x(),p.z(),q.x(),q.z(),0x887bb4c2,1);}int x=(int)p.x(),y=(int)p.z();g.fill(x-4,y-4,x+5,y+5,i==selected?0xffffce66:0xfff4f1e6);g.drawString(font,"P"+(i+1),x+7,y-4,0xfff4f1e6,false);}
+        for(var pos:junctions){var p=screen(pos.getX()+.5,pos.getZ()+.5);int x=(int)p.x(),y=(int)p.z();g.renderOutline(x-5,y-5,11,11,plannedNodes.containsKey(pos)?0xff55d8ea:0xff55ed94);}
+        var plan=applied==doc.revision()?host.checkedPlan():null;
+        if(plan!=null&&plan.placement().route().active()){
+            for(var part:plan.blocks.entrySet()){
+                var at=part.getKey();var p=screen(at.getX()+.5,at.getZ()+.5);
+                if(inside(p.x(),p.z()))g.fill((int)p.x()-1,(int)p.z()-1,(int)p.x()+2,(int)p.z()+2,0xff80c9e4);
+            }
+            for(var wire:plan.wires){var a=screen(wire.from().getX()+.5,wire.from().getZ()+.5);var b=screen(wire.to().getX()+.5,wire.to().getZ()+.5);line(g,a.x(),a.z(),b.x(),b.z(),0xffc592ea,2);}
+        }
+        if(plan!=null){
+            for(var cell:plan.stretchPreview){var p=screen(cell.getX()+.5,cell.getZ()+.5);g.fill((int)p.x()-1,(int)p.z()-1,(int)p.x()+2,(int)p.z()+2,0xff79efaa);}
+            if(!plan.spanStations.isEmpty()){
+                var at=plan.spanStations.get(Math.min(frameIndex,plan.spanStations.size()-1));var p=screen(at.x(),at.z());
+                g.renderOutline((int)p.x()-7,(int)p.z()-7,15,15,0xffffcb5a);
+            }
+            for(var entry:plan.poses.entrySet()){
+                var hostPos=entry.getKey();var p=screen(hostPos.getX()+.5+entry.getValue().dx(),hostPos.getZ()+.5+entry.getValue().dz());
+                if(inside(p.x(),p.z()))g.fill((int)p.x()-1,(int)p.z()-1,(int)p.x()+2,(int)p.z()+2,0xff8bd1dd);
+            }
+            for(var wire:plan.pwWires){
+                var a=plan.pwPosition(wire.from(),wire.port(),false);var b=plan.pwPosition(wire.to(),wire.toPort(),false);
+                var p=screen(a.x,a.z);var q=screen(b.x,b.z);line(g,p.x(),p.z(),q.x(),q.z(),0xffc592ea,1);
+            }
+        }
+        RailPlan.Conflict hovered=null;var conflicts=conflicts();for(var c:conflicts){var p=screen(c.pos().getX()+.5,c.pos().getZ()+.5);if(!inside(p.x(),p.z()))continue;int x=(int)p.x(),y=(int)p.z();g.renderOutline(x-4,y-4,9,9,0xffff4e4e);line(g,x-3,y-3,x+4,y+4,0xffff4e4e,1);line(g,x-3,y+3,x+3,y-3,0xffff4e4e,1);if(inside(mouseX,mouseY)&&Math.hypot(mouseX-x,mouseY-y)<9)hovered=c;}
+        if(minecraft.player!=null){var p=screen(minecraft.player.getX(),minecraft.player.getZ());g.fill((int)p.x()-2,(int)p.z()-2,(int)p.x()+3,(int)p.z()+3,0xff5bbdff);}
+        g.disableScissor();g.drawString(font,"N ↑  北 / -Z",mapX+8,mapY+7,0xfff1f1db,false);g.drawString(font,"采样 "+(visible.isEmpty()?view.step():visible.getFirst().step())+"m · 等高距 "+contour+"m",Math.max(mapX+110,width-175),mapY+7,0xfff1f1db,false);
+        double scale=Math.pow(10,Math.floor(Math.log10(100/view.scale())));int bar=(int)(scale*view.scale());g.fill(mapX+8,mapY+mapH-15,mapX+8+bar,mapY+mapH-13,0xffeee8c8);g.drawString(font,fmt(scale)+"m",mapX+10,mapY+mapH-27,0xffeee8c8,false);
+        drawProfile(g,mouseX,mouseY);drawLabels(g);
+        if(inside(mouseX,mouseY)){var p=view.world(mouseX-mapX,mouseY-mapY,mapW,mapH);short y=tiles.height(p.x(),p.z());String s=String.format(Locale.ROOT,"X %.0f  Z %.0f  地面 %s",p.x(),p.z(),y==RailMapGeometry.UNKNOWN?"未知":Short.toString(y));g.drawString(font,s,mapX+6,mapY+mapH-40,0xffffffff,false);}
+        String feedback=!message.isEmpty()?message:geometryError;if(!conflicts.isEmpty())feedback="红色冲突 "+conflicts.size()+" 处 · "+feedback;else if(feedback.isEmpty()&&applied!=doc.revision())feedback="点击勘测检查更新施工冲突；应用返回可同步到三维继续编辑";
+        g.drawString(font,font.plainSubstrByWidth(feedback==null?"":feedback,width-16),8,height-36,geometryError.isEmpty()?0xffe8d39c:0xffff8d82,false);
+        g.drawString(font,font.plainSubstrByWidth(host.feedback(),width-16),8,height-24,0xffc4d6df,false);
+        g.drawString(font,font.plainSubstrByWidth(tiles.sourceStatus()+" · "+tiles.message+" · 待收 "+tiles.pending.size()+" 块",width-16),8,height-12,0xffa5b8bf,false);
+        super.render(g,mouseX,mouseY,partial);
+        if(hovered!=null)g.renderComponentTooltip(font,List.of(Component.literal(hovered.pos().toShortString()),Component.literal(hovered.reason())),mouseX,mouseY);
+    }
+    private List<RailPlan.Conflict> conflicts(){return applied==doc.revision()?host.conflicts():List.of();}
+    private Point screen(double x,double z){var p=view.screen(x,z,mapW,mapH);return new Point(p.x()+mapX,p.z()+mapY);}
+    private void drawRoute(GuiGraphics g){
+        for(var points:inactiveLines)for(int i=1;i<points.size();i++){var a=screen(points.get(i-1).x(),points.get(i-1).z());var b=screen(points.get(i).x(),points.get(i).z());line(g,a.x(),a.z(),b.x(),b.z(),0xff71a7d1,1);}
+
+        if(path==null)return;var bounds=routeBounds;int n=polyline.size()-1;var segments=applied==doc.revision()?host.segments():List.<RailTerrain.Segment>of();
+        for(int i=1;i<=n;i++){double station=path.length()*i/n;var a=polyline.get(i-1);var b=polyline.get(i);var p=screen(a.x(),a.z());var q=screen(b.x(),b.z());int color=0xffffd27b;
+            for(var s:segments)if(station>=s.start()&&station<=s.end()){color=switch(s.kind()){case BRIDGE->0xff54d5e7;case TUNNEL->0xffc28bf2;case CUT->0xffefa451;case FILL->0xff74d98a;case BED->0xff69a9dc;default->0xfff07878;};break;}
+            line(g,p.x(),p.z(),q.x(),q.z(),color,2);
+            double dx=b.x()-a.x(),dz=b.z()-a.z(),len=Math.hypot(dx,dz);if(len>0)for(double d:new double[]{bounds[0],bounds[1]}){var u=screen(a.x()+dz/len*d,a.z()-dx/len*d);var v=screen(b.x()+dz/len*d,b.z()-dx/len*d);line(g,u.x(),u.z(),v.x(),v.z(),0x8876cfcb,1);}
+        }
+        for(double s=0;s<=path.length();s+=100){var a=path.at(s);var p=screen(a.x(),a.z());if(p.x()>mapX&&p.x()<mapX+mapW&&p.z()>mapY&&p.z()<mapY+mapH)g.drawString(font,"K"+fmt(s/1000), (int)p.x()+3,(int)p.z()+5,0xffffe5a9,false);}
+    }
+    private void drawProfile(GuiGraphics g,int mx,int my) {
+        g.fill(mapX,profileY,mapX+mapW,profileY+profileH,0xff202b34);g.drawString(font,"纵断面：黄=路径基准高程，绿=近似地面；未知处断开",mapX+6,profileY+4,0xffcdd8d2,false);
+        if(path==null)return;int n=Math.min(256,Math.max(2,mapW-16));double[] ys=new double[n+1],ground=new double[n+1];double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY;
+        for(int i=0;i<=n;i++){var p=path.at(path.length()*i/n);ys[i]=p.y();short h=tiles.height(p.x(),p.z());ground[i]=h==RailMapGeometry.UNKNOWN?Double.NaN:h;min=Math.min(min,ys[i]);max=Math.max(max,ys[i]);if(!Double.isNaN(ground[i])){min=Math.min(min,ground[i]);max=Math.max(max,ground[i]);}}
+        min-=5;max+=5;int top=profileY+20,bottom=profileY+profileH-15;g.enableScissor(mapX,profileY,mapX+mapW,profileY+profileH);
+        for(int i=1;i<=n;i++){double x1=mapX+8+(mapW-16.0)*(i-1)/n,x2=mapX+8+(mapW-16.0)*i/n;line(g,x1,bottom-(ys[i-1]-min)/(max-min)*(bottom-top),x2,bottom-(ys[i]-min)/(max-min)*(bottom-top),0xffffce73,2);if(Double.isFinite(ground[i-1])&&Double.isFinite(ground[i]))line(g,x1,bottom-(ground[i-1]-min)/(max-min)*(bottom-top),x2,bottom-(ground[i]-min)/(max-min)*(bottom-top),0xff80b97c,1);}
+        g.drawString(font,String.format(Locale.ROOT,"Y %.1f → %.1f   长 %.1fm",ys[0],ys[n],path.length()),mapX+6,profileY+profileH-12,0xffcad6d1,false);
+        if(mx>=mapX&&mx<mapX+mapW&&my>=profileY&&my<profileY+profileH){double s=Math.clamp((mx-mapX-8)/(mapW-16.0),0,1)*path.length();var p=path.at(s);line(g,mx,top,mx,bottom,0x99ffffff,1);double grade=path.frame(s,0,0,false,0).tangent().y()/path.frame(s,0,0,false,0).tangent().horizontal()*1000;g.drawString(font,String.format(Locale.ROOT,"%.1fm / Y%.2f / %.2f‰",s,p.y(),grade),mapX+8,top,0xffffffff,false);}
+        g.disableScissor();
+    }
+    private void drawLabels(GuiGraphics g){
+        g.enableScissor(4,57,panel,height-42);
+        if(tab==0&&branchDrawing()){g.drawWordWrap(font,Component.literal("在分岔点前方、所选一侧点击。继续点击可延长支线。"),10,122-sidebarScroll,panel-20,0xffd6e4e9);}
+        if(tab==0&&!branchDrawing()){label(g,"点 "+(selected+1)+" / "+doc.state().points().size()+"（最多16）",110);label(g,"X",123);label(g,"Y",147);label(g,"Z",171);label(g,"新点 Y",199);g.drawWordWrap(font,Component.literal("右键轨道节点分岔，拖动右键平移。"),10,324-sidebarScroll,panel-20,0xffa9bdc2);}
+        if(tab==5){label(g,"总股数",69);label(g,"中心间距",92);}
+        if(tab==1){label(g,"半径 m",117);label(g,"缓和长",168);if(doc.state().alignment().mode()==2){label(g,"起始档",220);label(g,"直线长",244);label(g,"弯道角",268);}else {label(g,"超高角",222);label(g,"超高渐变",274);}g.drawWordWrap(font,Component.literal("选中弯点可调半径。"),10,341-sidebarScroll,panel-20,0xffa9bdc2);}
+        if(tab==2){label(g,"首段 ‰",71);label(g,"起点 Y",123);label(g,"变坡里程",155);label(g,"变坡后 ‰",179);label(g,"竖曲线长",203);label(g,"超高角",303);label(g,"超高渐变",355);g.drawWordWrap(font,Component.literal("变坡里程按水平距离计算。"),10,382-sidebarScroll,panel-20,0xffa9bdc2);}
+        if(tab==4&&doc.bridge().enabled()){label(g,"最小退距",100);boolean fine=doc.bridge().precise();label(g,fine?"纵移（1/16 格）":"纵移（格）",124);label(g,fine?"横移（1/16 格）":"横移（格）",148);label(g,fine?"偏航（1/256 圈）":"偏航（度）",172);}
+        if(tab==3){label(g,"路径编号",349);label(g,"工程路径 "+(doc.activeId()+1),252);label(g,"线路名",71);}
+        g.disableScissor();
+    }
+    private static void line(GuiGraphics g,double x1,double y1,double x2,double y2,int color,float thickness){double dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);if(len<.01)return;g.pose().pushPose();g.pose().translate(x1,y1,0);g.pose().mulPose(new Quaternionf().rotationZ((float)Math.atan2(dy,dx)));g.fill(0,0,(int)Math.ceil(len),Math.max(1,(int)thickness),color);g.pose().popPose();}
+    private boolean inside(double x,double y){return x>=mapX&&x<mapX+mapW&&y>=mapY&&y<mapY+mapH;}
+    @Override public boolean mouseClicked(double x,double y,int button){
+        if(scene)return super.mouseClicked(x,y,button);
+        if(menuNode!=null){
+            if(button==0&&contextButtons.stream().anyMatch(item->item.isMouseOver(x,y)))return super.mouseClicked(x,y,button);
+            closeMenu();
+        }
+        if(super.mouseClicked(x,y,button))return true;if(!inside(x,y))return false;setFocused(null);
+        if(button==1){rightDown=true;rightDragged=false;rightX=x;rightY=y;return true;}
+        if(button==0&&pickTurn!=0){try{startBranch(nodeAt(x,y),pickTurn);}catch(IllegalArgumentException e){message=e.getMessage();}return true;}
+        if(button==0&&branchDrawing()){
+            if(!drawing)return true;
+            var p=view.world(x-mapX,y-mapY,mapW,mapH);
+            try{updateGeometry(true);var previous=path;if(doc.state().points().size()==1){var reference=settings();var anchor=RailAnchors.load(reference.getCompound("RailAnchors")).start();RailProject.points(reference,anchor.center(),anchor.center().add(anchor.tangent().mul(32)));previous=host.path(reference);}doc.extendToward(previous,p.x(),p.z());selected=doc.state().points().size()-1;message="";rebuild();}catch(IllegalArgumentException ex){message=ex.getMessage();}
+            return true;
+        }
+        if(button==0){var points=doc.state().points();selected=-1;for(int i=0;i<points.size();i++){var p=screen(points.get(i).x(),points.get(i).z());if(Math.hypot(x-p.x(),y-p.z())<9){selected=i;dragging=i;doc.beginGesture();rebuild();return true;}}if(drawing){var p=view.world(x-mapX,y-mapY,mapW,mapH);var next=new ArrayList<>(points);next.add(RailMapDocument.grid(p.x(),firstY,p.z()));try{change(doc.state().points(next));selected=next.size()-1;rebuild();}catch(RuntimeException e){message=e.getMessage();}}return true;}return button==1||button==2;}
+    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy){if(scene){if(button==1&&minecraft.player!=null){minecraft.player.turn(dx*2,dy*2);return true;}return super.mouseDragged(x,y,button,dx,dy);}if(button==0&&dragging>=0){if(inside(x,y)){var p=view.world(x-mapX,y-mapY,mapW,mapH);try{editPoint(p.x(),null,p.z());}catch(IllegalArgumentException e){message=e.getMessage();}}return true;}if(button==1&&rightDown){
+            if(!rightDragged&&Math.hypot(x-rightX,y-rightY)>3){rightDragged=true;view=view.pan(x-rightX,y-rightY);}
+            else if(rightDragged)view=view.pan(dx,dy);
+            return true;
+        }
+        if(button==2&&inside(x,y)){view=view.pan(dx,dy);return true;}return super.mouseDragged(x,y,button,dx,dy);}
+    @Override public boolean mouseReleased(double x,double y,int button){
+        if(button==1&&rightDown){rightDown=false;if(!rightDragged&&inside(x,y))openMenu(x,y);return true;}
+        if(button==0&&dragging>=0){dragging=-1;doc.endGesture();updateGeometry(true);rebuild();return true;}return super.mouseReleased(x,y,button);}
+    @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){if(inside(x,y)){view=view.zoom(vertical,x-mapX,y-mapY,mapW,mapH);return true;}if(x<panel&&y>=60){sidebarScroll=Math.clamp(sidebarScroll-(int)(vertical*24),0,Math.max(0,(tab==2?490:tab==5?240+22*(RailProject.others(settings()).size()+1):420)-height+42));rebuild();return true;}return super.mouseScrolled(x,y,horizontal,vertical);}
+    @Override public boolean keyPressed(int key,int scan,int modifiers){if(menuNode!=null&&key==GLFW.GLFW_KEY_ESCAPE){closeMenu();return true;}if(getFocused() instanceof EditBox)return super.keyPressed(key,scan,modifiers);if(key==GLFW.GLFW_KEY_DELETE){deletePoint();return true;}if(hasControlDown()&&key==GLFW.GLFW_KEY_Z){doc.undo();rebuild();return true;}if(hasControlDown()&&key==GLFW.GLFW_KEY_Y){doc.redo();rebuild();return true;}if(hasAltDown()&&key==GLFW.GLFW_KEY_D){change(doc.state().points(List.of()));selected=-1;rebuild();return true;}return super.keyPressed(key,scan,modifiers);}
+    @Override public void onClose(){if(scene){scene=false;rebuild();}else minecraft.setScreen(null);}
+    @Override public void removed(){RailMapPackets.routes=r->{};doc.endGesture();tiles.close();host.closed(settings());}
+}

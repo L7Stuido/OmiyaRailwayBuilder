@@ -1,0 +1,144 @@
+plugins {
+    id "java-library"
+    id "net.neoforged.moddev" version "2.0.141"
+}
+version = providers.gradleProperty("mod_version").get()
+group = "cn.axiomroads"
+base { archivesName = "axiom-connected-loft-1.21.1" }
+java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
+neoForge {
+    version = providers.gradleProperty("neoforge_version").get()
+    mods { axiom_connected_loft { sourceSet(sourceSets.main) } }
+}
+// Compile-only local inputs; the addon never bundles Axiom or Connector.
+def gameMods = providers.gradleProperty("gameMods").orElse("C:/Minecraft/.minecraft/versions/1.21.1SS43/mods").get()
+def mappedAxiom = file(providers.gradleProperty('axiomApiJar').orElse(gameMods + "/.connector/Axiom-5.4.2-for-MC1.21.1_mapped_moj_1.21.1.jar").get())
+if (!mappedAxiom.isFile()) throw new GradleException("Missing mapped Axiom; set -PaxiomApiJar=<Mojang-mapped JAR> or -PgameMods=<mods directory>")
+def axiomClientApi = providers.gradleProperty('axiomClientApiJar')
+repositories { mavenCentral() }
+def fabricJar = fileTree(dir: gameMods, include: 'forgified-fabric-api-*.jar').singleFile
+def extractFabric = tasks.register('extractFabricCompileApi', Sync) {
+    from(zipTree(fabricJar)) { include 'META-INF/jars/fabric-block-view-api-*.jar', 'META-INF/jars/fabric-rendering-data-attachment-*.jar' }
+    into(layout.buildDirectory.dir('compile-api'))
+}
+def createJar = file(gameMods + '/create-1.21.1-6.0.10.jar')
+def railxVersion = providers.gradleProperty('railx_version').get()
+def railxJar = file("${gameMods}/railx-${railxVersion}.jar")
+if (!railxJar.isFile()) throw new GradleException("Missing RailX ${railxVersion} in ${gameMods}")
+def sableJar = fileTree(dir: gameMods, include: 'sable-neoforge-*.jar').singleFile
+def extractSable = tasks.register('extractSableCompileApi', Sync) {
+    from(zipTree(sableJar)) { include 'META-INF/jarjar/sable-companion-common-*.jar' }
+    into(layout.buildDirectory.dir('sable-compile-api'))
+}
+def extractCreate = tasks.register('extractCreateCompileApi', Sync) {
+    from(zipTree(createJar)) { include 'META-INF/jarjar/*.jar' }
+    into(layout.buildDirectory.dir('create-compile-api'))
+}
+dependencies {
+    compileOnly files(sableJar, extractSable.map { fileTree(it.destinationDir) { include '**/*.jar' } })
+    compileOnly files(createJar)
+    compileOnly files(extractCreate.map { fileTree(it.destinationDir) { include '**/*.jar' } })
+    compileOnly files(railxJar,
+        gameMods + '/electroenergetics-1.21.1-1.2.0-127.jar')
+    compileOnly files(fileTree(dir: gameMods, include: 'RailxOmiyaPlus-*.jar').singleFile)
+    compileOnly fileTree(dir: gameMods, include: '*struts-*.jar')
+    compileOnly fileTree(dir: gameMods, include: '*copycats*.jar')
+    compileOnly fileTree(dir: gameMods, includes: ['*pantographsandwires*.jar','*dragonlib*.jar','*architectury*.jar'])
+    compileOnly fileTree(dir: gameMods, include: '*xaeroworldmap-neoforge*.jar')
+    def cachedKotlin = fileTree(dir: gradle.gradleUserHomeDir.toString() + '/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.0.21', include: '**/kotlin-stdlib-2.0.21.jar')
+    compileOnly cachedKotlin.isEmpty() ? 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21' : files(cachedKotlin)
+    compileOnly files(mappedAxiom)
+    compileOnly axiomClientApi.isPresent() ? files(axiomClientApi.get()) : fileTree(dir: gameMods + "/.connector", include: "*axiomclientapi*jar")
+    compileOnly files(extractFabric.map { fileTree(it.destinationDir) { include '**/*.jar' } })
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+    testImplementation 'org.ow2.asm:asm-tree:9.8'
+    testImplementation 'org.ow2.asm:asm-util:9.8'
+    testImplementation 'org.ow2.asm:asm-commons:9.8'
+    testImplementation 'net.fabricmc:sponge-mixin:0.15.2+mixin.0.8.7'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+    testImplementation 'com.google.guava:guava:32.1.2-jre'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = "UTF-8" }
+// Windows Java's argument-file decoding can corrupt non-ASCII project paths.
+// Only the test JVM classpath is staged; build artifacts remain in this project.
+def testBundle = tasks.register('testClasspathBundle', Jar) {
+    dependsOn tasks.named('testClasses')
+    archiveFileName = 'test-classpath.jar'
+    destinationDirectory = file(System.getProperty('java.io.tmpdir') + '/axiom-loft-tests-' + Integer.toHexString(projectDir.absolutePath.hashCode()))
+    from sourceSets.main.output, sourceSets.test.output
+}
+def testCompilePath = tasks.register('writeTestCompilePath') {
+    def pathFile = file(System.getProperty('java.io.tmpdir') + '/axiom-loft-tests-' + Integer.toHexString(projectDir.absolutePath.hashCode()) + '/compile-path.txt')
+    inputs.files(configurations.compileClasspath)
+    outputs.file(pathFile)
+    doLast { pathFile.parentFile.mkdirs(); pathFile.setText(configurations.compileClasspath.files.collect { it.absolutePath }.join('\n'), 'UTF-8') }
+}
+tasks.named("test", Test) {
+    dependsOn testBundle, testCompilePath
+    classpath = files(testBundle) + configurations.testRuntimeClasspath
+    useJUnitPlatform()
+    systemProperty 'axiom.mappedJar', mappedAxiom.absolutePath
+    systemProperty 'loft.mainClasses', sourceSets.main.output.classesDirs.singleFile.absolutePath
+    systemProperty 'roads.jar', gameMods + "/k_roads-1.0-neoforge-1.21.1.jar"
+    systemProperty 'loft.compilePathFile', testCompilePath.get().outputs.files.singleFile.absolutePath
+    systemProperty 'mixin.service', 'cn.axiomroads.loft.harness.TestMixinService'
+    systemProperty 'loft.fixtureDir', 'build/verification'
+}
+tasks.named("processResources", ProcessResources) {
+    inputs.property "version", project.version
+    inputs.property "railxVersion", railxVersion
+    filesMatching("META-INF/neoforge.mods.toml") { filter { it.replace("@VERSION@", project.version.toString()).replace("@RAILX_VERSION@", railxVersion) } }
+}
+tasks.named("jar", Jar) { manifest.attributes("Implementation-Version": project.version) }
+
+// Opt-in native integration tests run in a disposable server, never in the user's instance.
+if (providers.gradleProperty('railIntegration').isPresent()) {
+    def withoutPW = providers.gradleProperty('railWithoutPW').isPresent()
+    def pwCeeOverlap = providers.gradleProperty('railPWCEEOverlap').isPresent()
+    if (withoutPW && pwCeeOverlap) throw new GradleException('P&W/CEE overlap fixture requires P&W')
+    def railTestDirectory = withoutPW ? 'build/rail-gametest-without-pw' : pwCeeOverlap ? 'build/rail-gametest-pw-cee' : 'build/rail-gametest'
+    def cachedUserdev = fileTree(dir: gradle.gradleUserHomeDir.toString() + '/caches/modules-2/files-2.1/net.neoforged/neoforge/' + providers.gradleProperty('neoforge_version').get(), include: '**/*-userdev.jar').singleFile
+    def runConfig = tasks.register('extractIntegrationRunConfig', Sync) {
+        from(zipTree(cachedUserdev)) { include 'config.json' }
+        into(layout.buildDirectory.dir('integration-config'))
+    }
+    configurations.neoForgeConfigOnly.dependencies.clear()
+    dependencies.add('neoForgeConfigOnly', files(runConfig.map { new File(it.destinationDir, 'config.json') }))
+    sourceSets { integration { compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath } }
+    if (withoutPW) sourceSets.integration.java.exclude('**/RailPWGameTests.java', '**/RailLongBuildTests.java', '**/RailPaverGameTests.java')
+    // A separate test-only mod reproduces compatibility interfaces without patching
+    // installed mods or shipping any test mixin in the release artifact.
+    if (pwCeeOverlap) {
+        sourceSets { pwCeeFixture { compileClasspath += configurations.compileClasspath
+            runtimeClasspath += configurations.runtimeClasspath } }
+        neoForge.mods { axiom_pw_cee_fixture { sourceSet(sourceSets.pwCeeFixture) } }
+    }
+    neoForge {
+        mods { axiom_connected_loft { sourceSet(sourceSets.integration) } }
+        runs { railGameTest {
+            type = 'gameTestServer'
+            gameDirectory = file(railTestDirectory)
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'axiom_connected_loft'
+            systemProperty 'axiom.loft.pwCeeOverlap', pwCeeOverlap.toString()
+            jvmArgument '-Xmx3G'
+        } }
+    }
+    dependencies {
+        runtimeOnly files(createJar, railxJar,
+            gameMods + '/electroenergetics-1.21.1-1.2.0-127.jar', gameMods + '/kotlinforforge-5.11.0-all.jar')
+        runtimeOnly files(fileTree(dir: gameMods, include: 'RailxOmiyaPlus-*.jar').singleFile)
+        runtimeOnly fileTree(dir: gameMods, include: 'railways-*.jar')
+        runtimeOnly fileTree(dir: gameMods, include: '*struts-*.jar')
+        if (!withoutPW) runtimeOnly fileTree(dir: gameMods, includes: ['*pantographsandwires*.jar','*dragonlib*.jar','*architectury*.jar','*geckolib*.jar','*copycats*.jar'])
+    }
+    tasks.named('runRailGameTest') {
+        doLast {
+            def report = file(railTestDirectory + '/logs/latest.log')
+            def expected = sourceSets.integration.allJava.files.sum { source -> (source.getText('UTF-8') =~ /@GameTest\s*\(/).count }
+            if (!report.isFile() || !report.getText('UTF-8').contains('All ' + expected + ' required tests passed'))
+                throw new GradleException('Native railway tests did not all pass; inspect ' + report)
+        }
+    }
+}

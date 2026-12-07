@@ -1,0 +1,57 @@
+{
+  "version": "0.3.0-alpha.7",
+  "date": "2026-10-18",
+  "jar": "build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.7.jar",
+  "sha256": "7de8ee2746de4aa1a81ba0a06aeb804d26a0744a3f016cffe7c1f724949c7bc0",
+  "root_cause": "RailX FlexiTrackBlockEntity.onLoad destroys a node whose FlexiState and connections are both empty. The batched queue placed default nodes, yielded for terrain/paving writes, and only initialized track geometry in finishApply. Native loading removed the nodes before completion.",
+  "reproduction": {
+    "baseline": "Compiled alpha.6 production classes with the dense queued regression; compileJava/processResources deliberately excluded for the baseline run.",
+    "log": "build/alpha7-reproduce.log",
+    "observed": "Rail construction failed: java.lang.IllegalArgumentException: RailX 轨道实体未生成 at RailServer.finishApply / RailConstructionQueue.Job.tick"
+  },
+  "changes": [
+    "Initialize track shape, offsets and cant in the same server tick as each block placement, for queued apply, redo and rollback rebuild as well as synchronous apply.",
+    "Hydrate restored rail entities during each undo batch, before native onLoad; restore native connections after all endpoints exist.",
+    "Missing-track diagnostics include world coordinates and the actual block ID.",
+    "Alt+D in the active Axiom pen tool resets points, point configurations, pending extrusion, cutout and all block/rail/wire previews. Templates, settings, construction history and pending server operations remain intact.",
+    "Shortcut runs inside Axiom guarded key dispatch, consumes D for that frame, excludes other modifiers and does not repeat while held.",
+    "Feedback modal width is explicitly set relative to font size and constrained to the display; height is bounded.",
+    "Updated illustrated guide and installation instructions."
+  ],
+  "validation": {
+    "junit_and_mixin": 48,
+    "native_with_pw_and_copycats": 35,
+    "native_without_pw_and_copycats": 23,
+    "native_log": "build/alpha7-validation.log",
+    "optional_log": "build/alpha7-without-optional.log",
+    "evidence_lines": [
+      "ACL 4000m four-track plan: 392 ms, nodes=504",
+      "ACL long curved double-line build: length=340.9501360014818, template=492, blocks=4761, planning=42 ms, server=127 ms",
+      "ACL long 340-block four-track preview regression: 102 ms",
+      "ACL OmiyaPlus canted paver: 228 copycat layer blocks, three materials",
+      "ACL dense queued regression: 6624 blocks, 21 ticks, native rails/CEE/PW/paving"
+    ]
+  },
+  "new_regression": {
+    "planned_blocks": 6624,
+    "queued_apply_ticks": 21,
+    "features": [
+      "curved double track near bedrock",
+      "1.40625 degree direction snapping",
+      "2.521 degree cant",
+      "three paving materials",
+      "CEE catenary and insulated electrical wires",
+      "P&W insulators and wires",
+      "overwrite existing native tracks",
+      "queued undo restores old tracks",
+      "queued redo and delayed native connection checks"
+    ],
+    "test": "RailLongBuildTests.fourKilometresFourTracksQueuedAndUndo, extended with denseQueuedBuildOverExistingRail"
+  },
+  "client_validation": "Actual mapped Axiom 5.4.2 PathTool and EditorUI transformed successfully. All transformed method stacks verified; reset and guarded key dispatch hooks each confirmed once.",
+  "not_tested": [
+    "Interactive Alt+D and feedback modal appearance in the full user modpack",
+    "Real train driving and pantograph current collection in the user world"
+  ],
+  "deployment": "Workspace artifacts only; no user game JARs or saves were changed."
+}

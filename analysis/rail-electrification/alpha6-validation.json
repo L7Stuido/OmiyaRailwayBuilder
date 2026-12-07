@@ -1,0 +1,60 @@
+{
+  "version": "0.3.0-alpha.6",
+  "date": "2026-10-18",
+  "jar": "build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.6.jar",
+  "sha256": "cabc0d2557f598c671bc55e1711d78143559b5d5dff7ffb62a17a23b657b2dd9",
+  "changes": [
+    "Maximum path length 4000 m; related geometry and node budgets extended",
+    "Server chunk tickets and batched placement, undo and redo",
+    "Optional adjacent-cell conflict repair with native endpoint validation",
+    "All supported template blocks overwrite target world blocks; BE and native graph history snapshots",
+    "Enter feedback modal keeps Axiom curve points on rejected and successful submissions",
+    "P&W INNER/OUTER alternation, single-arm width fitting and lateral port remapping",
+    "P&W brackets rebuilt from one supported root with native multipart segments and adjusted endpoint length",
+    "Optional tunnel air sweep includes clipboard full height; old saved template heights inferred until recaptured",
+    "Optional Copycats+ layered infill uses OmiyaPlus CantedTrackPaver directly; center, left and right materials and per-side width"
+  ],
+  "validation": {
+    "junit_and_mixin": 48,
+    "native_with_pw_and_copycats": 35,
+    "native_without_pw_and_copycats": 23,
+    "native_log": "build/alpha6-release-validation.log",
+    "optional_log": "build/alpha6-without-optional.log",
+    "evidence_lines": [
+      "ACL 4000m four-track plan: 395 ms, nodes=504",
+      "ACL long curved double-line build: length=340.95013600149764, template=492, blocks=4761, planning=57 ms, server=114 ms",
+      "ACL OmiyaPlus canted paver: 228 copycat layer blocks, three materials"
+    ]
+  },
+  "coverage": [
+    "4000 m / four tracks / 500 native curves / 504 native anchors / queued apply and undo",
+    "Terrain and chest contents restored after tunnel construction",
+    "Original CEE wire type restored on overwrite undo",
+    "Native P&W edge UUID and original railway curves restored after replacement",
+    "Partial railway overwrite preserves connections beyond external endpoints",
+    "Struts portal connections and helper geometry restored after overwrite",
+    "Curve bracket native support and multipart segment survival, attached U insulator",
+    "Zigzag native contact points and parameter persistence",
+    "Slope plus cant, three Copycats+ materials, serialization, undo and redo",
+    "Axiom Enter injection verified in transformed bytecode"
+  ],
+  "limits": {
+    "path_m": 4000,
+    "template_width_height_depth": [
+      65,
+      65,
+      128
+    ],
+    "template_non_air": 1024,
+    "planned_blocks_including_tunnel_air_and_infill": 1000000,
+    "distance_from_player_m": 4608,
+    "history_entries_max": 8,
+    "history_position_budget": 2000000
+  },
+  "not_tested": [
+    "Full user modpack interactive client placement and modal appearance",
+    "Real train driving and pantograph current collection in user world",
+    "Worst-case one-million-block tunnel performance"
+  ],
+  "deployment": "Workspace artifacts only; not installed into the user game or applied to any user save."
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>铁路施工总教程 · Connected Loft alpha.38</title>
+<style>
+:root{color-scheme:light;--ink:#182e37;--muted:#415b61;--line:#c2d0ca;--paper:#fffefa;--green:#145548}
+*{box-sizing:border-box}body{margin:0;background:#eef1ec;color:var(--ink);font:17px/1.75 "Microsoft YaHei","PingFang SC",sans-serif}
+main{max-width:900px;margin:0 auto;background:var(--paper);padding:clamp(20px,5vw,60px);box-shadow:0 0 0 1px var(--line)}
+h1,h2,h3{line-height:1.35}h1{font-size:clamp(32px,6vw,51px);margin:.25em 0}h2{font-size:27px;margin:1.8em 0 .4em;border-top:2px solid var(--line);padding-top:1em}h3{font-size:20px}
+a{color:var(--green);text-underline-offset:.2em}header p,figcaption{color:var(--muted)}nav{display:flex;flex-wrap:wrap;gap:.3em 1.2em;padding:12px 0}li{margin:.4em 0}ol,ul{padding-left:1.7em}
+figure{margin:1.3em 0}img{display:block;width:100%;height:auto;border:1px solid var(--line)}figcaption{font-size:.9em;margin-top:.4em}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;vertical-align:top;padding:.55em .65em;border-bottom:1px solid var(--line)}th{background:#dfebe3}code{overflow-wrap:anywhere}
+@media print{body{background:white}main{box-shadow:none;max-width:none;padding:0}nav{display:none}figure,tr{break-inside:avoid}h2,h3{break-after:avoid}}
+</style>
+</head><body><main>
+<header><p>Minecraft 1.21.1　/　Axiom Connected Loft 0.3.0-alpha.38</p>
+<h1>铁路施工总教程</h1>
+<p>新建线路从准备模板开始。已有轨道只想加接触网，可以直接跳到「既有线补网」。</p></header>
+<nav aria-label="章节">
+<a href="#station">双线进四股站场</a>
+<a href="#start">安装与模板</a><a href="#route">铺第一条线</a><a href="#branch">主线带支线</a><a href="#continue">分段续建</a><a href="#retrofit">既有线补网</a><a href="#bridge">桥缘与重接线</a><a href="#terrain">桥隧与坡道</a><a href="#history">存档与撤销</a><a href="#help">常见问题</a>
+</nav>
+<section id="station"><h2>双线进四股站场</h2><p>这组截图来自 Minecraft 1.21.1 完整整合包的独立世界，使用 RailX build.18、Axiom 6.1.3、P&amp;W 原生柱与横杆、CEE 挂点，并启用了 Xaero。每个步骤都可以点击截图查看原图。</p>
+<h3>1　准备一条基准线</h3><p>在 Axiom 铁路钢笔保存单股轨基模板和独立网架模板。打开二维图，点击两个控制点确定区间和行进方向，再打开「股道」。示例基准线长 80 格。</p><figure><a href="rail-guide-assets/station/01-baseline.png"><img src="rail-guide-assets/station/01-baseline.png" alt="准备一条基准线" loading="lazy"></a><figcaption>准备一条基准线 · 实机画面</figcaption></figure>
+<h3>2　一次生成平行股道</h3><p>将总股数填为 4，中心间距填为 5 格，点击「由当前线生成平行股道」。基准线计入总数，其余三股向行进方向左侧生成。金色是当前股，蓝色是同一工程的其他股。</p><figure><a href="rail-guide-assets/station/02-parallels.png"><img src="rail-guide-assets/station/02-parallels.png" alt="一次生成平行股道" loading="lazy"></a><figcaption>一次生成平行股道 · 实机画面</figcaption></figure>
+<h3>3　从双线区间展开到四股</h3><p>点击「切换股道」，拖动第三、第四股的起点到进站位置，再向外拖第四股的终点。实测两股贯通全段，另外两股从站场中途开始。需要单独绘线时点「自由绘一股」。实心方框表示该股参与本次施工。</p><figure><a href="rail-guide-assets/station/03-station-draft.png"><img src="rail-guide-assets/station/03-station-draft.png" alt="从双线区间展开到四股" loading="lazy"></a><figcaption>从双线区间展开到四股 · 实机画面</figcaption></figure>
+<h3>4　先铺轨道和轨基</h3><p>勾选四股，点击「① 铺所选轨道及轨基」，等待下方出现施工回执。本例铺设了 256.1 米线路和 10 段原生轨道，共用部分的同材质轨基只写一次。</p><figure><a href="rail-guide-assets/station/04-built-trackbed.png"><img src="rail-guide-assets/station/04-built-trackbed.png" alt="先铺轨道和轨基" loading="lazy"></a><figcaption>先铺轨道和轨基 · 实机画面</figcaption></figure>
+<h3>5　按实轨预览接触网</h3><p>留在轨道区块附近，打开「股道」，点击「② 预览所选股道网架」，再打开「网架」。软件按已铺轨道的实际横向位置布置挂点。进入站场后，横跨由两股宽变为四股宽。绿色为自动识别的伸缩横杆，黄色框为当前架。</p><figure><a href="rail-guide-assets/station/05-map-preview.png"><img src="rail-guide-assets/station/05-map-preview.png" alt="按实轨预览接触网" loading="lazy"></a><figcaption>按实轨预览接触网 · 实机画面</figcaption></figure>
+<h3>6　逐架调柱位或拆架</h3><p>点击「选择门架」轮换至目标架。「柱位 −1／+1」调整该共架支柱的位置。「此架 · 共用横梁」可切换为分股立柱，适合轨间有空间的区段。「横杆」按钮轮换模板中的连续杆件行。「恢复此架自动柱位」可取消本架手动设置。</p><figure><a href="rail-guide-assets/station/05b-split.png"><img src="rail-guide-assets/station/05b-split.png" alt="逐架调柱位或拆架" loading="lazy"></a><figcaption>逐架调柱位或拆架 · 实机画面</figcaption></figure>
+<h3>7　在世界里复核</h3><p>点击「三维预览」，在实际轨道上看横跨、柱位和接触线。右键拖动可转动视角。「返回二维图」继续调整，「确认架网」提交此次预览。支承面改变导致布置变化时，需要重新预览。</p><figure><a href="rail-guide-assets/station/06-3d-preview.png"><img src="rail-guide-assets/station/06-3d-preview.png" alt="在世界里复核" loading="lazy"></a><figcaption>在世界里复核 · 实机画面</figcaption></figure>
+<h3>8　确认架网</h3><p>也可以返回二维图，点击「勘测检查」和「施工」。本例在已铺四股上生成了 20 个挂点、16 段原生接触线。</p><figure><a href="rail-guide-assets/station/07-built-overhead.png"><img src="rail-guide-assets/station/07-built-overhead.png" alt="确认架网" loading="lazy"></a><figcaption>确认架网 · 实机画面</figcaption></figure>
+<h3>9　只撤网，保留轨基</h3><p>点击「施工撤销」。本例恢复为四股已铺轨道，施工前记录的 14 个轨道节点仍然存在。如果还要撤轨，需再撤销轨基施工那一步。</p><figure><a href="rail-guide-assets/station/08-undo-overhead.png"><img src="rail-guide-assets/station/08-undo-overhead.png" alt="只撤网，保留轨基" loading="lazy"></a><figcaption>只撤网，保留轨基 · 实机画面</figcaption></figure>
+<h3>10　在二维图选补网起点</h3><p>右键短按已加载的实轨，选「设为补网起点」。沿用已有线路时，可直接从这一步开始。同列有多层轨道时，用菜单顶行切换高度和方向。右键拖动地图可平移。</p><figure><a href="rail-guide-assets/station/09-right-click.png"><img src="rail-guide-assets/station/09-right-click.png" alt="在二维图选补网起点" loading="lazy"></a><figcaption>在二维图选补网起点 · 实机画面</figcaption></figure>
+<h3>11　指定补网区间</h3><p>右键另一端，点击「至此预览补网」。有两条路径均可抵达终点时，先在目标股的中间节点选「经此股道」。在预览中检查挂点和接触线，再点「施工」。本例沿 80 米既有轨道补了 5 跨。</p><figure><a href="rail-guide-assets/station/10-select-end.png"><img src="rail-guide-assets/station/10-select-end.png" alt="指定补网区间" loading="lazy"></a><figcaption>指定补网区间 · 实机画面</figcaption></figure>
+<h3>12　右键单股末端续建</h3><p>在仅有一个原生连接的 RailX 端点右键，选「从此端续建」。工具读取端点的位置、朝外方向和坡度。有匹配的施工回执时还会读取接续信息。</p><figure><a href="rail-guide-assets/station/11-continue-menu.png"><img src="rail-guide-assets/station/11-continue-menu.png" alt="右键单股末端续建" loading="lazy"></a><figcaption>右键单股末端续建 · 实机画面</figcaption></figure>
+<h3>13　核对接缝和坡度</h3><p>在二维图查看新段的方向与纵断面。默认向前延长 32 米，可在「平面」页调整逐段延伸参数。</p><figure><a href="rail-guide-assets/station/12-continued.png"><img src="rail-guide-assets/station/12-continued.png" alt="核对接缝和坡度" loading="lazy"></a><figcaption>核对接缝和坡度 · 实机画面</figcaption></figure>
+<h3>14　铺设续建段</h3><p>在「股道」页确认当前续建股已勾选，点击「① 铺所选轨道及轨基」。示例新增 32 米和两段原生曲线，原末端的原生连接数从 1 变为 2。</p><figure><a href="rail-guide-assets/station/13-continued-track.png"><img src="rail-guide-assets/station/13-continued-track.png" alt="铺设续建段" loading="lazy"></a><figcaption>铺设续建段 · 实机画面</figcaption></figure>
+<p>每次可选择 1～8 股。共架使用同向股道及连续横杆。图中第一股贯通整个站场，其他股道可从中途开始。直接装在独立柱身上的原生腕臂按股立柱。同一工程中高差过大、交叉或反向的区段应分开架网。单挂点模板可在共架和分股立柱之间切换。</p></section>
+<section id="start"><h2>安装与模板</h2>
+<p>关闭游戏，用 alpha.38 的模组 JAR 替换旧版 Connected Loft。多人游戏的客户端和服务端使用同一版本。铁路需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE；使用 P&amp;W 网架时还要安装 P&amp;W 及其前置。施工玩家需有等级 2 权限，使用创造或 Axiom 的旁观编辑模式。</p>
+<p>在 Axiom 打开钢笔工具，将「形状」设为「铁路」。模板沿本地 <strong>Z 轴</strong>搭建，X 是横向，Y 是高度。轨道标记放在想让车轮通过的位置。</p>
+<table><thead><tr><th>用途</th><th>在世界里搭什么</th><th>如何保存</th></tr></thead><tbody>
+<tr><td>路基和网架一起重复</td><td>一段路基、直轨标记和整套杆架。沿 Z 选满一个周期，包含空格。</td><td>复制到 Axiom 剪贴板，关闭「使用独立网架模板」。例如选中 36 格深，每个周期的杆位相隔 36 格，急弯可自动加架。</td></tr>
+<tr><td>路基和网架分别调间距</td><td>第一份只做路基和直轨标记，第二份只做杆、横杆、腕臂或 CEE 接触网端子以及所需支撑。</td><td>在「网架与柱脚」启用「使用独立网架模板」，依次复制并点「保存当前剪贴板为轨基模板」「保存当前剪贴板为网架模板」。</td></tr>
+<tr><td>给既有轨道补网</td><td>只准备独立网架，在模板里配好腕臂宽度、朝向和定位臂。</td><td>复制后点「工程与道岔 → 保存剪贴板网架用于补网」。</td></tr>
+</tbody></table>
+<figure><img src="rail-guide-assets/template-axis.png" alt="俯视模板，Z 方向包含完整的重复周期，X 方向决定轨道和立柱的横向位置"><figcaption>复制边界决定周期。只选杆所在的那一排，会丢掉两组杆之间预留的距离。</figcaption></figure>
+<p>单线模板只保留一列轨道标记。复线或四线可以在不同 X 位置放多列标记。独立网架只有一个接触点时，会按股道分别放架；多接触点门架应与股道数量、横向间距相配。CEE 的接触网用 holder，P&amp;W 用腕臂；普通供电端子和绝缘子用于相应电线。</p>
+</section>
+<section id="route"><h2>铺第一条线</h2>
+<ol><li>先用单线模板做一段约 96 格的直线。打开 Axiom 的「二维地图」，在「控制点」切到绘点模式，依行进方向点起点、终点。也可以先在三维钢笔放置两个控制点。</li>
+<li>在「平面」选定线方式。贝塞尔适合直接拖点；需要指定弯道半径时用交点和半径；知道每段长度、半径和转角时用逐段定线。「纵断面」可设高程和坡度。10‰ 表示水平前进 100 格升高 1 格。</li>
+<li>需要接触线时打开「自动连线」。独立网架可先用 16 格最大杆距。单线可在「网架侧别」选择按模板、行进方向左侧或右侧。左右以<strong>从起点驶向终点</strong>为准。</li>
+<li>点「勘测检查」，查看路径、网架和纵断面。要同时画道岔，此时转到下一节。普通线路直接点「施工」，等待显示铺设的路径、轨道和连线数。三维钢笔可用回车提交。</li></ol>
+</section>
+<section id="branch"><h2>主线还没铺，怎样带着支线一起生成？</h2>
+<ol><li>画好单线主线并点「勘测检查」。在打算分岔的地方保留一段无超高线路。主线两个轨道段之间可用的中间节点显示为<strong>青色方框</strong>。P1、P2 等是绘图控制点。短到只有一段轨道时，延长主线再检查。</li>
+<li><strong>右键青色方框</strong>，点「向左分岔」或「向右分岔」。地图会保留主线并切换到支线。蓝线可供对照，起点固定在选中的主线节点。</li>
+<li>在节点<strong>前方、所选一侧</strong>点第一点。可以先尝试向前约 30 格，再向选定侧偏约 3 格。接着在支线末端的前方点第二点。提示半径不足时，把目标点向前挪或减小横移。首弯至少 100 米。</li>
+<li>在「网架」设置支线侧别，点「勘测检查 → 施工」。对从草稿节点建立的分支，一次提交包括主线和关联支线，每次最多 8 条路径。这种合建使用普通施工模式，关闭地形自适应和整树清理。</li>
+<li>施工反馈应显示至少 2 条路径。岔点有来向、正线去向和支线去向三个原生连接。「施工撤销」「施工重做」各操作整个工程一次。</li></ol>
+<figure><img src="rail-guide-assets/alpha36-turnout-menu.png" alt="在未铺设的青色主线节点右键后出现左右分岔菜单"><figcaption>未铺设的线路也能右键分岔。拖动右键用于平移地图。</figcaption></figure>
+<figure><img src="rail-guide-assets/alpha36-combined-turnout.png" alt="实机地图显示主线和岔出路径，反馈为两条路径共154.3米"><figcaption>实机样例一次铺出 96 米主线和 58.3 米支线，共 7 段轨道、10 段连线。</figcaption></figure>
+<p><strong>在三维场景中分岔。</strong>用铁路钢笔画好单线主线，在预览中找到两段轨道交界的青色十字。让游戏准星对准十字中心，打开「工程与道岔」，点「准星节点向左分岔」或「向右分岔」。调整支线后按回车，主线与支线一起施工。可以一直开着 Xaero 小地图；如果正在查看 Xaero 全屏世界地图，先返回三维场景，让准星对准节点。</p>
+<p><strong>主线已经铺好</strong>时，在二维地图右键绿色中间节点，即可追加支线，撤销时主线保留。需要回头修改另一条路径时，在「文件」点「切换路径」。旧工程已经分别保存了主线和支线时，可在「文件」输入它们的路径编号，例如 <code>1,2</code>，再点「合并施工所选路径」。</p>
+</section>
+<section id="continue"><h2>从上一段终点接着修</h2>
+<ol><li>铺完一段单股线路，在同一世界、同一维度打开地图「文件 → 从上次终点续建」。三维入口是「工程与道岔 → 从上次施工终点继续」。</li>
+<li>新段从实际终点起步，继承小数位置、方向、坡度和轨面法线。初始为 32 米直线，可改成圆弧或继续加段。</li>
+<li>要让接触网跨过接缝，请沿用上段网架模板和侧别，再检查、施工。接缝按累计里程安排杆距，并使用上段末端接点。</li></ol>
+<p>续建使用本次服务器会话中当前玩家的施工回执。重启后可从「文件」读回历史几何；如需重新接上实体线路，在三维定线编辑里读取既有端点约束。</p>
+</section>
+<section id="retrofit"><h2>既有线补网</h2>
+<ol><li>准备并保存独立网架。P&amp;W 模板包含整套支撑和腕臂；希望同时铺供电线时，把绝缘子也选进去。开启「自动连线」。</li>
+<li>回到三维钢笔「工程与道岔」。准星对准已铺轨道的<strong>起始轨道节点</strong>，点「选补网起点」；再对准结束节点，点「选终点并识别轨道」。成功后面板显示识别出的轨道段数。</li>
+<li>调整独立网架最大杆距、高度和侧别，检查预览，回车施工。补网沿真实曲线和坡度走。普通 Create 的连续同轴直轨也可选；经过道岔时，先选到岔点，再从岔点向需要的股道另选一区间。识别时沿线区块需要已加载。</li>
+<li>在施工反馈中核对<strong>轨道新增 0 段</strong>和实际连线数。只想换网架，先撤销这次补网，再调整模板重建。</li></ol>
+<p>实机测试选取了一段 78.5 米的既有弯道，跨过 3 段 RailX 原生轨道，补建 8 跨 P&amp;W 接触线与供电线。服务端核对了原轨道双向连接和新线网，撤销后原轨道仍可用。</p>
+</section>
+<section id="bridge"><h2>桥上调脚座，建完再接线</h2>
+<p>在「网架 → 启用脚座微调」中切到「整架精调」，选左脚或右脚作旋转轴。横移每档 <strong>1/16 格</strong>，范围 ±1 格；沿线纵移同样每档 1/16 格，范围 ±4 格；偏航每档 1/256 圈，即 1.40625°。「最小退距」是脚座离桥缘希望保留的距离。</p>
+<p>柱、横杆、腕臂和端子随同一支撑链一起移动。单侧横杆复制承托它的那一侧即可。模型可以与其他方块相交；脚座悬出时会在调节范围内尝试平移或微转。预览若仍报悬出或退距不足，检查桥面宽度、旋转轴和模板两脚间距。</p>
+<p>施工后直接对准可见模型。黑色选框应出现在杆、绝缘子或腕臂上。用 P&amp;W 线盘选好线型，依次右键两个可用的同类接点；腕臂可以点伸出的臂身。让准星避开挡在前面的桥梁方块或既有电线。</p>
+<figure><img src="rail-guide-assets/alpha36-posed-arm.png" alt="游戏准星瞄在移位腕臂的上管，细线选框沿上管和斜管延伸"><figcaption>准星可直接点在腕臂上管或斜管。图中测试架的模型横移了 8 格；先后点两架，在服务端生成了一跨原生接触线。</figcaption></figure>
+</section>
+<section id="terrain"><h2>桥隧、挖填与坡道</h2>
+<ul><li><strong>按地形换模板。</strong>在三维钢笔的地形模板窗口保存普通路基、桥梁和隧道模板，按需要再保存护坡单元、洞门和桥柱。各模板使用轨道标记对齐高程。勘测后在二维纵断面查看地面与线路的关系，检查分色区段再施工。</li>
+<li><strong>隧道与植被。</strong>普通线路的「隧道模式」会用模板内的空气开挖。「施工清理植被」可扫描沿线树木；地形自适应会把植被纳入勘测。按需开启，预览边界决定要核对的施工范围。</li>
+<li><strong>坡道填隙。</strong>安装 Copycats+ 后可启用「坡道填隙」，为中间、左右两侧选材。纵断面控制轨面高程，超高控制曲线中内外轨的高差。</li></ul>
+</section>
+<section id="history"><h2>保存、分享与撤销</h2>
+<table><thead><tr><th>想做什么</th><th>使用哪个入口</th></tr></thead><tbody>
+<tr><td>改错了一个点</td><td>地图中使用「编辑撤销」或支线的「撤销绘制」。</td></tr>
+<tr><td>保存可继续编辑的工程</td><td>「文件」填线路名，点「保存／更新线路」。用「读取此线路」重开命名文件。分享工程时也提供使用的模板或预设。</td></tr>
+<tr><td>找已铺过的路径</td><td>「文件 → 读取施工历史／下一条」。按当前玩家、维度从新到旧翻看最近 128 条；撤销过的线路会标明状态。旧版保存过的钢笔路径用「读取旧版钢笔线路」。</td></tr>
+<tr><td>撤回实际施工</td><td>地图上方「施工撤销」或钢笔的「铁路撤销」。要恢复，点相应的重做按钮。在外部工具里改过节点或接过新线后，留意服务器给出的历史检查结果。</td></tr>
+</tbody></table></section>
+<section id="help"><h2>遇到这几种情况</h2>
+<table><thead><tr><th>现象</th><th>下一步</th></tr></thead><tbody>
+<tr><td>右键没出现分岔菜单</td><td>先检查当前单线，再右键青色或绿色小方框中心。放大地图，选中间节点，确保入口处两段方向相切且无超高。</td></tr>
+<tr><td>只铺了支线</td><td>确认起点来自未铺主线的青色节点。绿色节点表示主线已经存在。旧草稿可输入主支线编号合并施工。</td></tr>
+<tr><td>支线首点点不进去</td><td>先点「继续绘制支线」，再点节点切线前方、所选侧。太靠近节点或偏得太多会需要小于 100 米的半径。</td></tr>
+<tr><td>补网找不到终点</td><td>选轨道节点，沿线加载区块。将道岔、环线、普通直轨转向处拆开选择；每次最多 512 段、4000 米。</td></tr>
+<tr><td>生成了杆但没有线</td><td>确认「自动连线」开启、识别到至少两组可连接端子，核对接触点与股道的横向位置、杆距和线型。</td></tr>
+<tr><td>提示两个实体轨道节点同格</td><td>合法单开道岔共用一个入口节点。把岔后第一个目标点向前、向侧面移动，给正线和支线的下一个节点留出各自的位置。</td></tr>
+</tbody></table></section>
+</main></body></html>
