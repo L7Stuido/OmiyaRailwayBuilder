@@ -87,12 +87,15 @@ final class RailProject {
         var project=branch.getCompound(KEY);var links=project.getCompound("Parents");
         links.putInt(Integer.toString(active(branch)),parent);project.put("Parents",links);
     }
+    static void linkEnd(CompoundTag branch,int parent){
+        var project=branch.getCompound(KEY);var links=project.getCompound("EndParents");
+        links.putInt(Integer.toString(active(branch)),parent);project.put("EndParents",links);
+    }
     static SortedSet<Integer> connected(CompoundTag project){
         var ids=new TreeSet<Integer>();ids.add(project.getInt("Active"));
-        var links=project.getCompound("Parents");
         for(int i=0;i<LIMIT;i++){
             int n=ids.size();
-            for(int child=0;child<LIMIT;child++){
+            for(var links:List.of(project.getCompound("Parents"),project.getCompound("EndParents")))for(int child=0;child<LIMIT;child++){
                 String key=Integer.toString(child);if(!links.contains(key,Tag.TAG_INT))continue;
                 int parent=links.getInt(key);require(parent>=0&&parent<LIMIT&&parent!=child,"工程分岔父路径编号无效");
                 if(ids.contains(child)||ids.contains(parent)){ids.add(child);ids.add(parent);}

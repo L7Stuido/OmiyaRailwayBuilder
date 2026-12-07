@@ -9,7 +9,7 @@ import static cn.axiomroads.loft.core.RailPath.require;
 /** Versioned editor and network format. Server reconstructs geometry from parameters. */
 public final class RailAlignmentIO {
     public static CompoundTag save(Spec s) {
-        var t=new CompoundTag();t.putInt("Version",RailAlignment.FORMAT);t.putInt("Mode",s.mode());t.putDouble("Radius",s.radius());
+        var t=new CompoundTag();t.putInt("Version",RailAlignment.FORMAT);t.putInt("Mode",s.mode());if(s.straightMask()!=0)t.putInt("StraightMask",s.straightMask());t.putDouble("Radius",s.radius());
         t.putDouble("Transition",s.transition());t.putInt("Heading",s.headingStep());t.putBoolean("Quantize",s.quantize());t.putBoolean("AutoCant",s.autoCant());t.putDouble("CantRamp",s.cantRamp());
         var radii=new ListTag();for(double r:s.radii())radii.add(DoubleTag.valueOf(r));t.put("Radii",radii);
         var legs=new ListTag();for(var a:s.legs()){var n=new CompoundTag();n.putBoolean("Arc",a.arc());n.putDouble("Length",a.length());n.putDouble("Radius",a.radius());n.putDouble("Angle",a.angle());n.putDouble("Transition",a.transition());legs.add(n);}t.put("Legs",legs);
@@ -22,6 +22,6 @@ public final class RailAlignmentIO {
         List<Double> rs=new ArrayList<>();for(var n:radii)rs.add(((DoubleTag)n).getAsDouble());
         List<Leg> ls=new ArrayList<>();for(var value:legs){var n=(CompoundTag)value;ls.add(new Leg(n.getBoolean("Arc"),n.getDouble("Length"),n.getDouble("Radius"),n.getDouble("Angle"),n.getDouble("Transition")));}
         List<Grade> gs=new ArrayList<>();for(var value:grades){var n=(CompoundTag)value;gs.add(new Grade(n.getDouble("Station"),n.getDouble("Grade"),n.getDouble("Vertical")));}
-        return new Spec(t.getInt("Mode"),rs,t.getDouble("Radius"),t.getDouble("Transition"),t.getInt("Heading"),t.getBoolean("Quantize"),ls,gs,t.getBoolean("AutoCant"),t.getDouble("CantRamp"));
+        return new Spec(t.getInt("Mode"),rs,t.getDouble("Radius"),t.getDouble("Transition"),t.getInt("Heading"),t.getBoolean("Quantize"),ls,gs,t.getBoolean("AutoCant"),t.getDouble("CantRamp"),t.getInt("StraightMask"));
     }
 }

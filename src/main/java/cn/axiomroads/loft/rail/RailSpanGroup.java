@@ -6,8 +6,12 @@ import static cn.axiomroads.loft.core.RailPath.require;
 
 /** The primary route is in RailPlacement. These are the additional surveyed tracks. */
 record RailSpanGroup(List<RailExistingRoute> peers, boolean split, int row,Map<Integer,Frame> frames,long signature) {
-    record Frame(boolean split,int foot){
-        Frame {require(Math.abs(foot)<=4,"柱位偏移最多 4 格");}
+    record Frame(boolean split,int foot,int width,int along){
+        Frame(boolean split,int foot){this(split,foot,0,0);}
+        Frame split(boolean value){return new Frame(value,foot,width,along);}
+        Frame foot(int value){return new Frame(split,value,width,along);}
+        Frame width(int value){return new Frame(split,foot,value,along);}
+        Frame {require(foot>=-4&&foot<=4&&width>=-16&&width<=32&&along>=-24&&along<=24,"柱位 ±4 格，架宽调整 −16～32 格，纵移 ±24 格");}
     }
     RailSpanGroup(List<RailExistingRoute> peers,boolean split,int row){this(peers,split,row,Map.of(),0);}
     RailSpanGroup signed(long value){return new RailSpanGroup(peers,split,row,frames,value);}
@@ -25,7 +29,7 @@ record RailSpanGroup(List<RailExistingRoute> peers, boolean split, int row,Map<I
         var edits=new ListTag();
         for(var entry:new TreeMap<>(frames).entrySet()){
             var edit=new CompoundTag();edit.putInt("Index",entry.getKey());
-            edit.putBoolean("Split",entry.getValue().split());edit.putInt("Foot",entry.getValue().foot());edits.add(edit);
+            edit.putInt("Along",entry.getValue().along());edit.putInt("Width",entry.getValue().width());edit.putBoolean("Split",entry.getValue().split());edit.putInt("Foot",entry.getValue().foot());edits.add(edit);
         }
         if(!edits.isEmpty())tag.put("Frames",edits);if(signature!=0)tag.putLong("Signature",signature);
         tag.put("Peers",list);tag.putBoolean("Split",split);tag.putInt("Row",row);return tag;
@@ -38,7 +42,7 @@ record RailSpanGroup(List<RailExistingRoute> peers, boolean split, int row,Map<I
         for(var entry:list)routes.add(RailExistingRoute.load((ListTag)entry));
         var frames=new HashMap<Integer,Frame>();var edits=tag.getList("Frames",Tag.TAG_COMPOUND);
         require(edits.size()<=1024,"逐架调整数量超限");
-        for(var value:edits){var edit=(CompoundTag)value;frames.put(edit.getInt("Index"),new Frame(edit.getBoolean("Split"),edit.getInt("Foot")));}
+        for(var value:edits){var edit=(CompoundTag)value;frames.put(edit.getInt("Index"),new Frame(edit.getBoolean("Split"),edit.getInt("Foot"),edit.getInt("Width"),edit.getInt("Along")));}
         return new RailSpanGroup(routes,tag.getBoolean("Split"),tag.contains("Row")?tag.getInt("Row"):-1,frames,tag.getLong("Signature"));
     }
 }

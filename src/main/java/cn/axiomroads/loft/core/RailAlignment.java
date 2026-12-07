@@ -20,11 +20,16 @@ public final class RailAlignment {
         public Grade {finite(station,perMille,verticalLength);require(station>=0&&station<=4000&&Math.abs(perMille)<=70&&verticalLength>=0&&verticalLength<=1000,"坡段里程／坡度／竖曲线长度无效");}
     }
     public record Spec(int mode,List<Double> radii,double radius,double transition,int headingStep,
-                       boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp) {
+                       boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp,int straightMask) {
+        public Spec(int mode,List<Double> radii,double radius,double transition,int headingStep,boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp){
+            this(mode,radii,radius,transition,headingStep,quantize,legs,grades,autoCant,cantRamp,0);
+        }
+        public static Spec nodes(int mask){return new Spec(3,List.of(),300,0,0,false,List.of(),List.of(),false,24,mask);}
+        public boolean straight(int segment){return segment>=0&&(straightMask&(1<<segment))!=0;}
         public static final Spec LEGACY=new Spec(0,List.of(),300,0,0,true,List.of(),List.of(),false,24);
         public Spec {
             radii=List.copyOf(radii);legs=List.copyOf(legs);grades=List.copyOf(grades);
-            require(mode>=0&&mode<=2,"未知定线模式");RailAlignment.radius(radius);finite(transition,cantRamp);
+            require(mode>=0&&mode<=3&&straightMask>=0&&straightMask<32768,"未知定线模式");RailAlignment.radius(radius);finite(transition,cantRamp);
             require(radii.size()<=14&&legs.size()<=64&&grades.size()<=32,"定线参数数量超限");
             for(double r:radii)RailAlignment.radius(r);
             require(headingStep>=0&&headingStep<256&&transition>=0&&transition<=500&&cantRamp>=1&&cantRamp<=500,"定线方向或过渡长度无效");

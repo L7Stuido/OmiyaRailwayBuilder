@@ -117,7 +117,7 @@ public final class RailPlan {
     final Set<BlockPos> sharedDevices=new HashSet<>();
     final Set<Wire> sharedWires=new HashSet<>();
     final Set<TerminalWire> sharedTerminalWires=new HashSet<>();
-    boolean junctionBuild(){return !batchJunctions.isEmpty()||anchors().start()!=null&&anchors().start().junction();}
+    boolean junctionBuild(){return !batchJunctions.isEmpty()||anchors().start()!=null&&anchors().start().junction()||anchors().end()!=null&&anchors().end().junction();}
     public final int poleCount;
     private final RailRequest request;
     final List<net.minecraft.nbt.CompoundTag> batchRoutes=new ArrayList<>();
@@ -185,6 +185,19 @@ public final class RailPlan {
     static RailPath createPath(RailRequest r) {
         if(r.placement().route().active())return r.placement().route().geometry();
         var controls=new ArrayList<>(r.controls());Double initialHeading=null;
+        if(r.alignment().mode()==3&&r.anchors().any()){
+            var seed=r.seeds().stream().filter(s->s.state().getBlock() instanceof ITrackBlock).findFirst().orElseThrow();
+            V entry=null,exit=null;
+            for(boolean start:new boolean[]{true,false}){
+                var anchor=start?r.anchors().start():r.anchors().end();
+                if(anchor==null)continue;
+                var tangent=start?anchor.tangent():anchor.tangent().mul(-1);
+                if(start)entry=tangent;else exit=tangent;
+                var side=new V(tangent.z(),0,-tangent.x()).unit();
+                controls.set(start?0:controls.size()-1,anchor.center().sub(side.mul(seed.x()+seed.offsetX()-r.base().pivot())).sub(new V(0,seed.y()+seed.offsetY()-.5,0)));
+            }
+            return new RailPath(controls,false,0,r.alignment(),null,entry,exit);
+        }
         if(r.anchors().start()!=null&&r.alignment().mode()==2) {
             var anchor=r.anchors().start();var seed=r.seeds().stream().filter(s->s.state().getBlock() instanceof ITrackBlock).findFirst().orElseThrow(()->new IllegalArgumentException("模板缺少轨道标记"));
             double lateral=seed.x()+seed.offsetX()-r.base().pivot(),height=seed.y()+seed.offsetY()-.5;
@@ -293,6 +306,15 @@ public final class RailPlan {
             result.put(n.pos(),new RailAnchors.Anchor(n.pos(),n.state(),n.center(),t,n.normal(),previous.get(n.pos()),next.get(n.pos())));
         }
         return result;
+    }
+    Map<BlockPos,RailAnchors.Anchor> designNodes(){
+        var all=new HashMap<>(plannedJunctions());
+        if(curves.isEmpty())return all;
+        for(boolean start:new boolean[]{true,false}){
+            var c=start?curves.getFirst():curves.getLast();var n=nodes.get(start?c.bePositions.getFirst():c.bePositions.getSecond());
+            all.put(n.pos(),new RailAnchors.Anchor(n.pos(),n.state(),n.center(),start?n.tangent().mul(-1):n.tangent(),n.normal()));
+        }
+        return all;
     }
     RailVegetation.Options vegetation(){return request.vegetation();}
     public Vec3 pwPosition(BlockPos pos,int index,boolean tension) {

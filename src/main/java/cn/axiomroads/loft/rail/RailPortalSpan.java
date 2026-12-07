@@ -35,6 +35,10 @@ final class RailPortalSpan {
     }
     static boolean contact(RailRequest.Seed s){return RailPWConfig.isCantilever(s.state())||s.state().getBlock() instanceof CatenaryHolderBlock;}
     static Module fit(RailTemplate source,Row row,List<Lane> lanes,List<RailRequest.Seed> contacts,List<Double> contactX,int foot){
+        return fit(source,row,lanes,contacts,contactX,foot,0);
+    }
+    static Module fit(RailTemplate source,Row row,List<Lane> lanes,List<RailRequest.Seed> contacts,List<Double> contactX,int foot,int extraWidth){
+
         require(!lanes.isEmpty()&&lanes.size()<=8&&contacts.size()==contactX.size(),"网架挂点数据无效");
         require(source.struts().isEmpty(),"伸缩门架需使用连续横杆模板，拉杆锚点模板请分股放置");
         var first=lanes.getFirst();var last=lanes.getLast();
@@ -48,7 +52,7 @@ final class RailPortalSpan {
         int delta=(int)Math.round(last.lateral()-first.lateral()-(contactX.getLast()-contactX.getFirst()));
         int shiftLeft=reversed?-delta:0,shiftRight=reversed?0:delta;
         // Move the left (or mirrored right) upright and trim/extend only the repeatable center.
-        if(reversed)shiftRight+=foot;else shiftLeft+=foot;
+        if(reversed)shiftRight+=foot+extraWidth;else shiftLeft+=foot-extraWidth;
         require(hi+shiftRight>=lo+shiftLeft&&Math.abs(delta)<=128,"横跨宽度超出模板可调范围");
         int cut=contacts.size()>1?(left.x()+right.x())/2:reversed?left.x()-1:left.x();
         var parts=new LinkedHashMap<BlockPos,RailRequest.Seed>();var configs=new HashMap<BlockPos,CompoundTag>();
@@ -80,6 +84,30 @@ final class RailPortalSpan {
         int width=parts.keySet().stream().mapToInt(BlockPos::getX).max().orElseThrow()+1;
         var result=new RailTemplate(source.name(),List.copyOf(parts.values()),width,source.depth(),List.of(),configs,source.height());
         return new Module(result,offset-pad,Map.copyOf(sockets),row);
+    }
+    /** Resize the free tip of a mast-mounted crossbar without moving its mast or contact. */
+    static RailTemplate resizeTip(RailTemplate t,Row row,int extra){
+        if(extra==0)return t;
+        var beam=row.parts();int lo=beam.getFirst().x(),hi=beam.getLast().x();
+        double mast=t.seeds().stream().filter(s->RailStructures.isPole(s.state())||RailPWConfig.isPW(s.state())&&RailPW.isMast(s.state()))
+            .mapToInt(RailRequest.Seed::x).average().orElse(lo);
+        boolean right=Math.abs(hi-mast)>=Math.abs(lo-mast);
+        int tip=right?hi:lo,delta=right?extra:-extra,pad=Math.max(0,-Math.min(0,tip+delta));
+        require(beam.size()+extra>=2,"横杆至少保留两节");
+        var parts=new LinkedHashMap<BlockPos,RailRequest.Seed>();var configs=new HashMap<BlockPos,CompoundTag>();
+        for(var part:t.seeds()){
+            if(beam.contains(part))continue;
+            int x=part.x()+pad;
+            if(part.y()>=row.y()&&part.z()==row.z()&&part.x()==tip)x+=delta;
+            var at=put(parts,part,x,part.y());var config=t.pawData().get(part.pos());if(config!=null)configs.put(at,config);
+        }
+        for(int x=right?lo:lo+delta;x<=(right?hi+delta:hi);x++){
+            int index=Math.clamp(x-lo,0,beam.size()-1);
+            put(parts,beam.get(index),x+pad,row.y());
+        }
+        require(t.struts().isEmpty(),"拉杆锚点模板不可单独伸缩横杆");
+        int width=parts.keySet().stream().mapToInt(BlockPos::getX).max().orElseThrow()+1;
+        return new RailTemplate(t.name(),List.copyOf(parts.values()),width,t.depth(),List.of(),configs,t.height());
     }
     private static BlockPos put(Map<BlockPos,RailRequest.Seed> parts,RailRequest.Seed s,int x,int y){
         var part=new RailRequest.Seed(x,y,s.z(),s.state());var prior=parts.putIfAbsent(part.pos(),part);

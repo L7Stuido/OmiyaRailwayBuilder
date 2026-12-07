@@ -29,6 +29,8 @@ public final class RailPath {
         for(int i=1;i<stations.length;i++)stations[i]=stations[i-1]+points.get(i).distance(points.get(i-1));
         require(length()>=4&&length()<=4000.01,"补网区间长度须为 4～4000 米");
     }
+    private final List<Double> knotStations=new ArrayList<>();
+    private V firstDirection,lastDirection;
     private final RailAlignment alignment;
     private final boolean autoCant;
     private final double cantRamp;
@@ -40,8 +42,11 @@ public final class RailPath {
         this(controls,overrideGrade,grade,spec,null);
     }
     public RailPath(List<V> controls, boolean overrideGrade, double grade,RailAlignment.Spec spec,Double initialHeading) {
+        this(controls,overrideGrade,grade,spec,initialHeading,null,null);
+    }
+    public RailPath(List<V> controls, boolean overrideGrade,double grade,RailAlignment.Spec spec,Double initialHeading,V entry,V exit){
         nativeNormals=null;autoCant=spec.autoCant();cantRamp=spec.cantRamp();
-        if(spec.mode()!=0) {
+        if(spec.mode()==1||spec.mode()==2) {
             alignment=new RailAlignment(controls,spec,grade,initialHeading);points=null;stations=null;cantBreaks=new double[0];return;
         }
         alignment=null;
@@ -57,8 +62,32 @@ public final class RailPath {
         points=new ArrayList<>(count+1);
         double horizontal=0;
         V previous=null;
-        for(int i=0;i<=count;i++) {
-            V p=bezier(controls,(double)i/count);
+        var samples=new ArrayList<V>();
+        var knots=new ArrayList<Integer>();
+        if(spec.mode()==3){
+            var dirs=new ArrayList<V>();
+            for(int i=0;i<controls.size();i++){
+                var a=controls.get(Math.max(0,i-1));var b=controls.get(i);var c=controls.get(Math.min(i+1,controls.size()-1));
+                V prev=i>0?b.sub(a).unit():c.sub(b).unit(),next=i+1<controls.size()?c.sub(b).unit():prev;
+                boolean before=spec.straight(i-1),after=spec.straight(i);
+                require(!before||!after||prev.dot(next)>.999999,"两个锁角直段间需要曲线过渡");
+                var dir=before?prev:after?next:prev.add(next).unit();
+                dirs.add(i==0&&entry!=null?entry:i+1==controls.size()&&exit!=null?exit:dir);
+            }
+            samples.add(controls.getFirst());
+            for(int i=1;i<controls.size();i++){
+                var a=controls.get(i-1);var b=controls.get(i);double length=a.distance(b);
+                require(length>=2,"相邻节点至少相距 2 格");
+                var cubic=List.of(a,a.add(dirs.get(i-1).mul(length/3)),b.sub(dirs.get(i).mul(length/3)),b);
+                int steps=Math.max(16,(int)Math.ceil(length*8));
+                for(int j=1;j<=steps;j++)samples.add(bezier(cubic,(double)j/steps));
+                if(i+1<controls.size())knots.add(samples.size()-1);
+            }
+            firstDirection=entry;lastDirection=exit;
+        }
+        int sampleCount=spec.mode()==3?samples.size():count+1;
+        for(int i=0;i<sampleCount;i++) {
+            V p=spec.mode()==3?samples.get(i):bezier(controls,(double)i/count);
             if(previous!=null) horizontal+=p.sub(previous).horizontal();
             previous=p;
             if(overrideGrade) p=new V(p.x,controls.getFirst().y+horizontal*grade/1000,p.z);
@@ -72,6 +101,7 @@ public final class RailPath {
             stations[i]=stations[i-1]+d.length();
         }
         require(length()>=4 && length()<=4000.000001,"单次线路长度必须在 4～4000 米之间");
+        for(int i:knots)knotStations.add(stations[i]);
         // Check geometric curvature before creating any native curves.
         for(double s=.5;s<length()-.5;s+=.5) {
             V a=at(s).sub(at(s-.5)), b=at(s+.5).sub(at(s));
@@ -103,6 +133,8 @@ public final class RailPath {
             var d=RailAlignment.direction(alignment.heading(s));t=new V(d.x()*factor,alignment.grade(s)/1000,d.z()*factor).unit();
         } else t=offset(Math.min(length(),s+.2),lateral,height).sub(offset(Math.max(0,s-.2),lateral,height)).unit();
         require(t.horizontal()>1e-8&&(nativeNormals!=null||Math.abs(t.y)/t.horizontal()<=.0701),"偏置轨道的坡度超过 ±70‰");
+        if(s==0&&firstDirection!=null)t=firstDirection;
+        if(s==length()&&lastDirection!=null)t=lastDirection;
         if(snap&&alignment==null) {
             double a=Math.rint(Math.atan2(-t.z,t.x)/(Math.PI/128))*(Math.PI/128);
             t=new V(Math.cos(a)*t.horizontal(),t.y,-Math.sin(a)*t.horizontal());
@@ -120,6 +152,8 @@ public final class RailPath {
     }
     private V tangent(double s) {
         s=Math.clamp(s,0,length());
+        if(s==0&&firstDirection!=null)return firstDirection;
+        if(s==length()&&lastDirection!=null)return lastDirection;
         if(alignment!=null){var d=RailAlignment.direction(alignment.heading(s));return new V(d.x(),alignment.grade(s)/1000,d.z()).unit();}
         return at(Math.min(length(),s+.15)).sub(at(Math.max(0,s-.15))).unit();
     }
@@ -160,6 +194,7 @@ public final class RailPath {
     }
     public List<Double> trackStations() {
         var forced=new TreeSet<Double>();forced.add(0.0);forced.add(length());
+        forced.addAll(knotStations);
         if(alignment!=null)for(var m:alignment.marks())forced.add(m.station());
         var result=new ArrayList<Double>();result.add(0.0);double last=0;
         for(double end:forced) {

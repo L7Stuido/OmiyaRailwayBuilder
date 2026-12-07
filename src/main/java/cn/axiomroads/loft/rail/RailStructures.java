@@ -301,7 +301,7 @@ final class RailStructures {
         ports.sort(Comparator.comparingDouble(Port::x));
         require(!ports.isEmpty(),"独立网架模板需要至少一个 CEE 接触网端子或 P&W 腕臂接点，用于对齐轨道");
         var lanes=rails.stream().sorted(Comparator.comparingDouble(s->s.x()+s.offsetX())).toList();
-        if(!request.placement().group().peers().isEmpty()){
+        if(!request.placement().group().equals(RailSpanGroup.EMPTY)){
             groupPoles(pole,ports);return;
         }
         require(ports.size()==1||ports.size()==lanes.size(),"网架端子应为一个（逐线复制），或与轨道条数一致");
@@ -332,6 +332,7 @@ final class RailStructures {
         }
     }
     private List<RailPath> groupPaths=List.of();
+    private double frameShift;
     private Map<BlockPos,RailPortalSpan.Socket> frameSockets=Map.of();
     private final Map<Run,Integer> contactLanes=new HashMap<>();
 
@@ -377,9 +378,13 @@ final class RailStructures {
             if(station>2&&station<plan.path.length()-2&&stations.stream().noneMatch(s->Math.abs(s-station)<2))stations.add(station);
         }
         for(var candidate:rows)plan.stretchRows.add("Y"+candidate.y()+" Z"+candidate.z()+" · "+candidate.parts().size()+" 格");
-        for(double station:stations){
-            var at=plan.path.at(station);
+        double previous=-2;
+        for(double original:stations){
             var edit=group.frames().get(plan.spanStations.size());
+            double station=original+(edit==null?0:edit.along());
+            require(station>=0&&station<=plan.path.length()&&station>=previous+2,"拖动越过区间或相邻门架");
+            previous=station;
+            var at=plan.path.at(station);
             plan.spanStations.add(at);var forward=plan.path.frame(station,0,0,false,0).tangent();
             var lanes=new ArrayList<RailPortalSpan.Lane>();
             for(int i=0;i<paths.size();i++){
@@ -399,12 +404,23 @@ final class RailStructures {
                         contact=seed.x();
                         if(RailPWConfig.isCantilever(seed.state()))contact+=RailPW.ports(seed.state(),RailPW.config(template,seed)).getFirst().contact().x-.5;
                     }
+                    if(edit!=null&&edit.width()!=0){
+                        var candidates=RailPortalSpan.rows(template);
+                        require(row<candidates.size(),"此网架没有可伸缩横杆");
+                        template=RailPortalSpan.resizeTip(template,candidates.get(row),edit.width());
+                        seed=template.seeds().stream().filter(RailPortalSpan::contact).findFirst().orElseThrow();
+                        contact=seed.x();
+                        if(RailPWConfig.isCantilever(seed.state()))contact+=RailPW.ports(seed.state(),RailPW.config(template,seed)).getFirst().contact().x-.5;
+                    }
+                    frameShift=edit==null?0:edit.foot();
+                    require(frameShift==0||RailPWConfig.isCantilever(seed.state()),"分股 CEE 挂点固定，请沿轨拖动或改用共架");
                     frameSockets=Map.of(seed.pos(),new RailPortalSpan.Socket(lane.id(),seed.x()));
-                    placePole(template,new Binding(lane.lateral()-contact,lane.height()+request.poleHeight()),station,"group"+lane.id());
+                    placePole(template,new Binding(lane.lateral()-contact+frameShift,lane.height()+request.poleHeight()),station,"group"+lane.id());
+                    frameShift=0;
                 }
             }else{
                 int foot=edit==null?0:edit.foot();
-                var module=RailPortalSpan.fit(pole,rows.get(row),lanes,seeds,xs,foot);
+                var module=RailPortalSpan.fit(pole,rows.get(row),lanes,seeds,xs,foot,edit==null?0:edit.width());
                 var binding=new Binding(module.offset(),lanes.getFirst().height()+request.poleHeight());
                 if(edit==null&&plan.surveyDeck()&&!supported(module.template(),binding,station)){
                     for(int move:new int[]{1,-1,2,-2,3,-3,4,-4}){
@@ -448,6 +464,7 @@ final class RailStructures {
         return support.isPresent()?position.apply(support.get()).subtract(RailPW.supportOffset(state)):position.apply(seed);
     }
     private BlockPos shift(RailTemplate pole,Binding b,double station) {
+        if(frameShift!=0)return BlockPos.ZERO;
         return shifts.computeIfAbsent(new ShiftKey(b,station),key->{
             var first=pole.seeds().stream().filter(s->RailPWConfig.isCantilever(s.state())).findFirst();
             if(first.isEmpty())return BlockPos.ZERO;
@@ -464,7 +481,7 @@ final class RailStructures {
         var seed=port.seed();double longitudinal=seed.z()-(pole.depth()-1)/2.0;
         if(RailPWConfig.isCantilever(seed.state()))longitudinal+=RailPW.ports(seed.state(),RailPW.config(pole,seed)).get(port.index()).contact().z-.5;
         var t=plan.path.frame(station,0,0,false,0).tangent();
-        return plan.path.offset(station,port.x()+b.x,port.y()+b.y).add(new V(t.x(),0,t.z()).unit().mul(longitudinal));
+        return plan.path.offset(station,port.x()+b.x-frameShift,port.y()+b.y).add(new V(t.x(),0,t.z()).unit().mul(longitudinal));
     }
     private Map<BlockPos,RailPWFrame.Part> poleFrame(boolean record,RailTemplate pole,Binding b,double station){
         return pwFrame(pole).layout(plan,record,request.placement().bridge(),item->polePoint(pole,b,item,station),

@@ -164,7 +164,7 @@ public final class RailServer {
         for(var anchor:new RailAnchors.Anchor[]{p.anchors().start(),p.anchors().end()})if(anchor!=null) {
             RailAnchors.verify(level,anchor);
             if(anchor.junction()) {
-                require(anchor==p.anchors().start(),"道岔需从起点分支");
+
                 var old=((TrackBlockEntity)level.getBlockEntity(anchor.pos())).getConnections();
                 for(var curve:p.curves)if(curve.bePositions.getFirst().equals(anchor.pos()))require(!old.containsKey(curve.bePositions.getSecond()),"支线路径与正线重合，请从道岔起点转弯");
             }
@@ -205,7 +205,7 @@ public final class RailServer {
         footprint.addAll(RailBlockConnections.affected(level,p));
         if(p.junctionBuild())footprint.removeIf(pos->!p.blocks.containsKey(pos)&&!p.strutFootprint.contains(pos)
             &&(junctionDevice(level.getBlockState(pos))||level.getBlockEntity(pos)!=null));
-        if(branch!=null&&branch.junction())footprint.remove(branch.pos());
+        if(p.junctionBuild())footprint.removeAll(p.preservedTracks.keySet());
         footprint.removeAll(p.sharedDevices);
         for(BlockPos pos:footprint){checkPosition(player,pos);
             if(p.junctionBuild())require(!(level.getBlockState(pos).getBlock() instanceof ITrackBlock),"两个实体轨道节点占用同一格："+pos.toShortString());

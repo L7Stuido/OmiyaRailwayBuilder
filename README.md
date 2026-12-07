@@ -6,9 +6,9 @@
 
 **铁路（Create／RailX＋CEE／P&W）**：支持贝塞尔路径与铁路定线，铺设真实轨道、轨基、CEE／P&W 杆架及原生接触网和电线。定线可用交点＋半径或逐段延伸编辑，支持 100～3000m 固定半径、256 档直线方向、分段坡度、竖曲线、回旋线和自动内倾超高。支持单线／复线／四线、参数保存和铁路撤销。
 
-当前版本为 **0.3.0-alpha.38**，面向 Minecraft 1.21.1、NeoForge 21.1.248 和 RailX **0.2.0-build.18**。构建产物位于 `build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.38.jar`。[铁路施工总教程](docs/铁路施工总教程.html) · [开发环境与构建命令](docs/alpha35-开发交接.md#构建)
+当前版本为 **0.3.0-alpha.39**，面向 Minecraft 1.21.1、NeoForge 21.1.248 和 RailX **0.2.0-build.18**。构建产物位于 `build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.39.jar`。[铁路施工总教程](docs/铁路施工总教程.html) · [开发环境与构建命令](docs/alpha35-开发交接.md#构建)
 
-**从双线进入四股站场**　在二维图「股道」页从基准线生成平行线，逐股拖点调整站场。先铺所选轨道与轨基，再按实轨预览门架，确认后架网。右键实轨节点可补网或从端点续建。详见[站场实机图文教程](docs/铁路施工总教程.html#station)和[工程修改日志](docs/工程修改日志.md)。
+**二维多轨施工**　在「股道」保存单线轨基，点「新建轨道」后左键绘点，右键轨道节点分岔，Ctrl 依次点击两个节点连接股道。Shift 右拖移动节点，Shift 加滚轮切换直线方向。「全工程」定位所有线路，「三维总览」可将整张草图带到 Axiom 里查看。轨道和轨基铺好后，在「网架」保存单线或复线网架，勘测所选实轨，点选架位调整架宽。以前存进轨基槽的混合模板可直接提取网架。[实机图文教程](docs/铁路施工总教程.html#network) · [工程修改日志](docs/工程修改日志.md)
 
 完整客户端的验收驱动位于 `scripts/station-acceptance`。先用 JDK 21 运行 Gradle build，再用安装了 nbtlib 的 Python 运行该目录的 run.py。Windows 环境中设置 `MINECRAFT_ROOT`、`MINECRAFT_INSTANCE`、`JAVA_HOME`、`RAIL_COMPILE_PATH`（构建任务 writeTestCompilePath 生成的 compile-path.txt）以及 `RAIL_QA_LEVEL`（一次性超平坦 GameTest 存档的 level.dat）。测试复制完整模组目录与模板设置，在临时世界实测施工并输出截图。
 

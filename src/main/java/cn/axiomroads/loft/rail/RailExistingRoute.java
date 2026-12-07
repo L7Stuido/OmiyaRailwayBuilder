@@ -28,12 +28,13 @@ public record RailExistingRoute(List<Edge> edges) {
         // DoubleTag normalizes negative zero. Keep live and deserialized signatures identical.
         private static V canonical(V v){return new V(v.x()+0.0,v.y()+0.0,v.z()+0.0);}
         private double polygonLength(){return 2*handle+start.add(a.mul(handle)).distance(end.add(b.mul(handle)));}
-        static Edge read(Level level,BezierConnection c){
+        static Edge read(Level level,BezierConnection c){return read(level::getBlockState,c);}
+        static Edge read(java.util.function.Function<BlockPos,BlockState> state,BezierConnection c){
             var from=c.bePositions.getFirst();var to=c.bePositions.getSecond();
             return new Edge(from,to,RailPlan.point(c.starts.getFirst()),RailPlan.point(c.starts.getSecond()),
                 RailPlan.point(c.axes.getFirst()),RailPlan.point(c.axes.getSecond()),RailPlan.point(c.normals.getFirst()),
-                RailPlan.point(c.normals.getSecond()),c.getHandleLength(),level.getBlockState(from),
-                level.getBlockState(to),c.getMaterial().id.toString(),false);
+                RailPlan.point(c.normals.getSecond()),c.getHandleLength(),state.apply(from),
+                state.apply(to),c.getMaterial().id.toString(),false);
         }
         V entry(){return start.sub(a.mul(.5));}
         V exit(){return end.sub(b.mul(.5));}

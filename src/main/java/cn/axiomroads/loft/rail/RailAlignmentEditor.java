@@ -14,10 +14,11 @@ final class RailAlignmentEditor {
     final float[] gradeStation={200},nextGrade={0},vertical={60};
     final List<Double> radii=new ArrayList<>();final List<Leg> legs=new ArrayList<>();final List<Grade> grades=new ArrayList<>();
     boolean quantize=true,autoCant=true,saveRequested,loadRequested;
+    private int straightMask;
     private int selectedCache=-1;
     boolean options(int controlCount,float initialGrade) {
-        boolean changed=ImGuiHelper.combo("线路编辑",mode,new String[]{"贝塞尔路径","铁路定线：交点＋半径","铁路定线：逐段延伸"});
-        if(mode[0]!=0) {
+        boolean changed=ImGuiHelper.combo("线路编辑",mode,new String[]{"贝塞尔路径","铁路定线：交点＋半径","铁路定线：逐段延伸","二维轨道节点"});
+        if(mode[0]==1||mode[0]==2) {
             if(mode[0]==1) {
                 ImGui.textWrapped("钢笔点为切线交点，圆弧不经过中间交点。拖动交点时保持各自半径；高度由坡段确定。");
                 int count=Math.max(1,Math.min(14,controlCount-2));
@@ -71,10 +72,10 @@ final class RailAlignmentEditor {
     }
     Spec spec(double initialGrade) {
         var gs=new ArrayList<Grade>();if(!grades.isEmpty()){gs.add(new Grade(0,initialGrade,0));gs.addAll(grades);}
-        return new Spec(mode[0],radii,radius[0],transition[0],heading[0],quantize,legs,gs,autoCant,cantRamp[0]);
+        return new Spec(mode[0],radii,radius[0],transition[0],heading[0],quantize,legs,gs,autoCant,cantRamp[0],straightMask);
     }
     void load(Spec s) {
-        mode[0]=s.mode();radius[0]=(float)s.radius();transition[0]=(float)s.transition();heading[0]=s.headingStep();quantize=s.quantize();autoCant=s.autoCant();cantRamp[0]=(float)s.cantRamp();
+        straightMask=s.straightMask();mode[0]=s.mode();radius[0]=(float)s.radius();transition[0]=(float)s.transition();heading[0]=s.headingStep();quantize=s.quantize();autoCant=s.autoCant();cantRamp[0]=(float)s.cantRamp();
         radii.clear();radii.addAll(s.radii());legs.clear();legs.addAll(s.legs());grades.clear();if(s.grades().size()>1)grades.addAll(s.grades().subList(1,s.grades().size()));selectedCache=-1;
     }
     void summary(cn.axiomroads.loft.core.RailPath path,RailTemplate base) {

@@ -25,7 +25,7 @@ public record RailPlacement(RailExistingRoute route, Bridge bridge, Side side,Ra
     }
     public RailPlacement {require(route!=null&&bridge!=null&&side!=null&&group!=null&&(route.active()||group.peers().isEmpty()),"缺少施工参数");}
     public CompoundTag save(){
-        var t=new CompoundTag();if(!group.peers().isEmpty())t.put("Group",group.save());if(side!=Side.TEMPLATE)t.putString("Side",side.name());if(route.active())t.put("Route",route.save());
+        var t=new CompoundTag();if(!group.equals(RailSpanGroup.EMPTY))t.put("Group",group.save());if(side!=Side.TEMPLATE)t.putString("Side",side.name());if(route.active())t.put("Route",route.save());
         if(bridge.enabled()){t.putBoolean("Bridge",true);t.putDouble("Setback",bridge.setback());t.putDouble("Along",bridge.along());
             t.putDouble("Lateral",bridge.lateral());t.putDouble("Yaw",bridge.yaw());t.putBoolean("LockLeft",bridge.lockLeft());if(bridge.precise())t.putBoolean("Precise",true);}
         return t;

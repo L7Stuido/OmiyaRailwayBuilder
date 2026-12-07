@@ -3,13 +3,15 @@ from pathlib import Path
 import nbtlib as n
 sources=Path(__file__).resolve().parent
 project=sources.parent.parent
-here=project/'build/alpha38-qa'
+version=sys.argv[1] if len(sys.argv)>1 else '39'
+qa='NetworkAcceptance' if int(version)>=39 else 'StationAcceptance'
+here=project/('build/alpha'+version+'-qa')
 here.mkdir(parents=True,exist_ok=True)
-shutil.copyfile(sources/'StationAcceptance.java',here/'StationAcceptance.java')
+shutil.copyfile(sources/(qa+'.java'),here/(qa+'.java'))
 game=Path(os.environ.get('MINECRAFT_ROOT','C:/Minecraft/.minecraft'))
 instance=os.environ.get('MINECRAFT_INSTANCE','1.21.1SS43')
 src=game/'versions'/instance
-version=sys.argv[1] if len(sys.argv)>1 else '38'
+
 run=Path(os.environ['TEMP'])/('omiya-station-qa-'+instance+'-'+version)
 run.mkdir(exist_ok=True)
 mods=run/'mods'; mods.mkdir(exist_ok=True)
@@ -38,26 +40,32 @@ fml=run/'config/fml.toml'
 if fml.exists():fml.write_text(re.sub(r'(?m)^maxThreads = -?\d+', 'maxThreads = 1',fml.read_text('utf8')), 'utf8')
 config=run/'config/axiom-connected-loft';config.mkdir(parents=True,exist_ok=True)
 
-for f in ['rail-templates.nbt','rail-alignment.nbt']: shutil.copy2(src/'config/axiom-connected-loft'/f,config/f)
+for f in ['rail-templates.nbt','rail-alignment.nbt']:
+ original=src/'config/axiom-connected-loft'/f
+ if original.is_file():shutil.copy2(original,config/f)
 # Isolated, reproducible station fixtures. Coordinates below are template-local.
 def template(name,width,pieces):
  seeds=[]
  for x,y,block in pieces:
   seeds.append(n.Compound({'X':n.Int(x),'Y':n.Int(y),'Z':n.Int(0),'State':n.Compound({'Name':n.String(block)})}))
  return n.Compound({'Name':n.String(name),'Width':n.Int(width),'Depth':n.Int(1),'Seeds':n.List[n.Compound](seeds)})
-tpl=n.load(config/'rail-templates.nbt')
-tpl['Base']=template('单股碎石路基',7,[(x,0,'minecraft:andesite') for x in range(7)]+[(3,1,'create:track')])
-tpl['Pole']=template('可伸缩横梁',7,[(0,y,'minecraft:polished_andesite') for y in range(6)]+[(x,6,'minecraft:iron_block') for x in range(7)]+[(4,5,'electroenergetics:catenary_holder')])
-if os.environ.get('ACL38_PW','1')=='1':
- for seed in tpl['Pole']['Seeds']:
-  state=seed['State'];x=int(seed['X']);y=int(seed['Y'])
-  if y==6 and x>0:
-   state['Name']=n.String('pantographsandwires:power_line_bracket_galvanized')
-   state['Properties']=n.Compound({k:n.String(v) for k,v in dict(connection_type='at_post' if x==1 else 'none',post_type='wall',half='top',facing='east',rotation='1',multipart_segment='1').items()})
-  elif x==0:
-   state['Name']=n.String('pantographsandwires:h_beam_mast_galvanized')
-   state['Properties']=n.Compound({'facing':n.String('east'),'rotation':n.String('1')})
-tpl.save(config/'rail-templates.nbt')
+tpl=n.File() if qa=='NetworkAcceptance' else n.load(config/'rail-templates.nbt')
+if qa=='NetworkAcceptance':
+ # Start with the reported mixed template in Base and no independent overhead slot.
+ tpl['Base']=n.parse_nbt((sources/'overhead-reference.snbt').read_text('utf8'))
+else:
+ tpl['Base']=template('单股碎石路基',7,[(x,0,'minecraft:andesite') for x in range(7)]+[(3,1,'create:track')])
+ tpl['Pole']=template('可伸缩横梁',7,[(0,y,'minecraft:polished_andesite') for y in range(6)]+[(x,6,'minecraft:iron_block') for x in range(7)]+[(4,5,'electroenergetics:catenary_holder')])
+ if os.environ.get('ACL38_PW','1')=='1':
+  for seed in tpl['Pole']['Seeds']:
+   state=seed['State'];x=int(seed['X']);y=int(seed['Y'])
+   if y==6 and x>0:
+    state['Name']=n.String('pantographsandwires:power_line_bracket_galvanized')
+    state['Properties']=n.Compound({k:n.String(v) for k,v in dict(connection_type='at_post' if x==1 else 'none',post_type='wall',half='top',facing='east',rotation='1',multipart_segment='1').items()})
+   elif x==0:
+    state['Name']=n.String('pantographsandwires:h_beam_mast_galvanized')
+    state['Properties']=n.Compound({'facing':n.String('east'),'rotation':n.String('1')})
+tpl.save(config/'rail-templates.nbt',gzipped=True)
 world_name='AcceptanceFull'+str(len(list((run/'saves').glob('AcceptanceFull*'))))
 if os.environ.get('ACL_RESUME'): world_name=os.environ['ACL_RESUME']
 world=run/'saves'/world_name;world.mkdir(parents=True,exist_ok=True)
@@ -92,15 +100,14 @@ def args(values):
   for el in ([a] if isinstance(a,str) else a):out.append(re.sub(r'\$\{(\w+)\}',lambda m:vals[m[1]],el))
  return out
 j=Path(os.environ.get('JAVA_HOME','C:/JDK21'))/'bin'
-qa='StationAcceptance'
 if (here/(qa+'.java')).exists():
  compile_path=Path(os.environ['RAIL_COMPILE_PATH'])
  files=compile_path.read_text('utf8').splitlines()
  sources=here/('classes-'+qa);sources.mkdir(exist_ok=True)
  # Current working directory resolves project paths without encoding them in javac's arg file.
  cpfile=here/(qa+'.args')
- cpfile.write_text('-proc:none\n-encoding\nUTF-8\n-classpath\n"'+(';'.join(['build/classes/java/main']+files)).replace('\\','/')+'"\n-d\nbuild/alpha38-qa/classes-'+qa+'\nbuild/alpha38-qa/'+qa+'.java',encoding='utf8')
- subprocess.run([str(j/'javac.exe'),'-J-Dfile.encoding=UTF-8','@build/alpha38-qa/'+qa+'.args'],cwd=project,check=True)
+ cpfile.write_text('-proc:none\n-encoding\nUTF-8\n-classpath\n"'+(';'.join(['build/classes/java/main']+files)).replace('\\','/')+'"\n-d\nbuild/alpha'+version+'-qa/classes-'+qa+'\nbuild/alpha'+version+'-qa/'+qa+'.java',encoding='utf8')
+ subprocess.run([str(j/'javac.exe'),'-J-Dfile.encoding=UTF-8','@build/alpha'+version+'-qa/'+qa+'.args'],cwd=project,check=True)
  with zipfile.ZipFile(mods/'acl36-acceptance.jar','w') as z:
   z.writestr('META-INF/neoforge.mods.toml','modLoader="javafml"\nloaderVersion="[4,)"\nlicense="Test"\n[[mods]]\nmodId="acl36_acceptance"\nversion="1"\ndisplayName="Rail acceptance"\n')
   for f in (sources/'verification').rglob('*.class'):z.write(f,f.relative_to(sources).as_posix())

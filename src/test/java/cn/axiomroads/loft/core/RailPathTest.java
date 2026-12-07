@@ -9,6 +9,20 @@ class RailPathTest {
     private static RailAlignment.Spec automatic(double ramp) {
         return new RailAlignment.Spec(0,List.of(),300,0,0,false,List.of(),List.of(),true,ramp);
     }
+    @Test void drawnNodesStayOnTheRailAndLockedSegmentsRemainStraight() {
+        var nodes=List.of(new V(0,64,0),new V(0,64,80),new V(12,64,160));
+        var path=new RailPath(nodes,false,0,RailAlignment.Spec.nodes(1));
+        assertTrue(path.trackStations().stream().anyMatch(s->path.at(s).distance(nodes.get(1))<1e-8));
+        for(int s=0;s<=80;s++)assertEquals(0,path.at(s).x(),1e-8);
+        assertEquals(nodes.getLast(),path.at(path.length()));
+    }
+    @Test void crossoverFollowsBothEndpointTangents() {
+        var direction=new V(0,0,1);
+        var path=new RailPath(List.of(new V(0,64,0),new V(6,64,96)),false,0,RailAlignment.Spec.nodes(0),null,direction,direction);
+        assertEquals(direction,path.frame(0,0,0,false,0).tangent());
+        assertEquals(direction,path.frame(path.length(),0,0,false,0).tangent());
+        assertEquals(3,path.at(path.length()/2).x(),1e-5);
+    }
     @Test void automaticBezierCantUsesRequestedAngleAtEveryRadius() {
         for(double radius:new double[]{100,200,300,1000,3000})for(int sign:new int[]{-1,1})for(double grade:new double[]{-35,0,35}) {
             // Cubic approximation of a 45-degree circle, independent of the path sampler.

@@ -20,27 +20,35 @@ final class RailBatch {
         var remaining=new LinkedHashMap<RailPlan,RailRequest>();
         long plannedBlocks=0;
         for(var r:requests){
-            require(!r.placement().route().active()&&!r.vegetation().enabled()&&(!r.anchors().any()||
-                r.anchors().end()==null&&r.anchors().start().junction()),"末端续建、既有线补网和整树清理需单独施工");
+            require(!r.placement().route().active()&&!r.vegetation().enabled(),"末端续建、既有线补网和整树清理需单独施工");
             var plan=new RailPlan(r);plan.validatePlacement();remaining.put(plan,r);
             plannedBlocks+=plan.blocks.size();require(plannedBlocks<=RailPlan.BLOCK_LIMIT,"多路径工程方块规模超限");
         }
         var available=new HashMap<BlockPos,RailAnchors.Anchor>();
         var used=new HashSet<BlockPos>();
         while(!remaining.isEmpty()){
-            var p=remaining.keySet().stream().filter(plan->plan.anchors().start()==null||available.containsKey(plan.anchors().start().pos()))
+            var p=remaining.keySet().stream().filter(plan->java.util.stream.Stream.of(plan.anchors().start(),plan.anchors().end()).filter(Objects::nonNull).allMatch(a->available.containsKey(a.pos())))
                 .findFirst().orElseThrow(()->new IllegalArgumentException("未找到支线所接的草稿节点，请一同选择主线；主线改线后请重新选择分岔点"));
             var request=remaining.remove(p);
-            var anchor=p.anchors().start();
-            if(anchor!=null){
-                var parent=available.get(anchor.pos());
-                boolean forward=parent.tangent().dot(anchor.tangent())>0;
-                require(parent.center().distance(anchor.center())<1e-6&&parent.normal().distance(anchor.normal())<1e-6&&parent.state().equals(anchor.state())
-                    &&parent.tangent().mul(forward?1:-1).distance(anchor.tangent())<1e-6
-                    &&Objects.equals(forward?parent.incoming():parent.through(),anchor.incoming())
-                    &&Objects.equals(forward?parent.through():parent.incoming(),anchor.through()),"主线节点或方向已改变，请重新绘制分岔");
-                require(used.add(anchor.pos()),"同一节点只能生成一组单开道岔");
-                for(var pos:p.nodes.keySet())require(pos.equals(anchor.pos())||!combined.nodes.containsKey(pos),"支线与另一实体轨道节点重合，请调整岔后走向");
+            var attachments=java.util.stream.Stream.of(p.anchors().start(),p.anchors().end()).filter(Objects::nonNull).toList();
+            var joints=new HashSet<BlockPos>();
+            for(var anchor:attachments){
+                var parent=available.get(anchor.pos()).facing(anchor.tangent());
+                require(parent.pos().equals(anchor.pos())&&parent.state().equals(anchor.state())&&parent.center().distance(anchor.center())<1e-6
+                    &&parent.tangent().distance(anchor.tangent())<1e-6&&parent.normal().distance(anchor.normal())<1e-6
+                    &&Objects.equals(parent.incoming(),anchor.incoming())&&Objects.equals(parent.through(),anchor.through()),
+                    "连接的主线节点已改变，请重新选择："+anchor.pos().toShortString());
+                require(used.add(anchor.pos()),"同一节点只能新增一条连接");
+                joints.add(anchor.pos());combined.batchJunctions.add(anchor.pos());
+            }
+            if(!attachments.isEmpty()){
+                for(var pos:p.nodes.keySet())require(joints.contains(pos)||!combined.nodes.containsKey(pos),"连接线与其他轨道节点重合，请调整走向");
+                for(var curve:p.curves){
+                    var from=curve.bePositions.getFirst();var to=curve.bePositions.getSecond();
+                    if(joints.contains(from)&&joints.contains(to))
+                        require(combined.curves.stream().noneMatch(old->old.bePositions.getFirst().equals(from)&&old.bePositions.getSecond().equals(to)
+                            ||old.bePositions.getSecond().equals(from)&&old.bePositions.getFirst().equals(to)),"连接重复");
+                }
                 if(!p.pwNodes.isEmpty()||p.blocks.values().stream().anyMatch(RailPWConfig::isPW)){
                     RailPWHosts.resolve(p,null,occupied);p.validatePlacement();
                 }
@@ -53,11 +61,11 @@ final class RailBatch {
                         occupied.addAll(combined.blocks.keySet());
                     }
                 }
-                combined.batchJunctions.add(anchor.pos());
+
             }
-            available.putAll(p.plannedJunctions());
+            available.putAll(p.designNodes());
             var footprint=new HashSet<>(p.blocks.keySet());footprint.addAll(p.strutFootprint);footprint.addAll(p.fakeTracks);
-            for(var pos:footprint)if(!occupied.add(pos)&&anchor==null&&!sharedBed(combined,p,pos))throw new IllegalArgumentException("独立路径占地相交："+pos.toShortString()+"；请从主线草稿节点绘制支线");
+            for(var pos:footprint)if(!occupied.add(pos)&&attachments.isEmpty()&&!sharedBed(combined,p,pos))throw new IllegalArgumentException("独立路径占地相交："+pos.toShortString()+"；请从主线草稿节点绘制支线");
             require(occupied.size()<=RailPlan.BLOCK_LIMIT,"多路径工程总占地超限");
             var record=RailRouteHistory.entry(p,request,false);
             if(combined==null){combined=p;combined.batchRoutes.add(record);combined.batchRoots.add(p.curves.getFirst().bePositions.getFirst());continue;}
