@@ -9,11 +9,18 @@ import static org.junit.jupiter.api.Assertions.*;
 /** No client window: inspect the exact compiled widget and installed optional API. */
 class RailMapCompatibilityTest {
     @Test void radiusVisibilityUsesScreenHeightAndApplyAlwaysCallsHost() throws Exception {
-        var service=new TestMixinService();var slider=service.getClassNode("cn.axiomroads.loft.rail.RailMapScreen$1");boolean screenHeight=false;
+        var service=new TestMixinService();
+        var screen=service.getClassNode("cn.axiomroads.loft.rail.RailMapScreen");
+        ClassNode slider=null;
+        for(var inner:screen.innerClasses)if(inner.name.startsWith(screen.name+"$")){
+            var type=service.getClassNode(inner.name);
+            if(type.superName.endsWith("/AbstractSliderButton")){slider=type;break;}
+        }
+        assertNotNull(slider);boolean screenHeight=false;
         for(var m:slider.methods)if(m.name.equals("<init>"))for(var i:m.instructions)if(i instanceof FieldInsnNode f&&f.getOpcode()==Opcodes.GETFIELD&&f.name.equals("height")) {
             assertEquals("cn/axiomroads/loft/rail/RailMapScreen",f.owner,"widget height hides the radius slider at every screen size");screenHeight=true;
         }
-        assertTrue(screenHeight);var screen=service.getClassNode("cn.axiomroads.loft.rail.RailMapScreen");
+        assertTrue(screenHeight);
         var apply=screen.methods.stream().filter(m->m.name.equals("apply")).findFirst().orElseThrow();int calls=0;
         for(var i:apply.instructions)if(i instanceof MethodInsnNode c&&c.owner.equals("cn/axiomroads/loft/rail/RailMapScreen$Host")&&c.name.equals("apply"))calls++;
         assertEquals(1,calls);

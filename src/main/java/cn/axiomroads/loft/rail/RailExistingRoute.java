@@ -31,9 +31,10 @@ public record RailExistingRoute(List<Edge> edges) {
         static Edge read(Level level,BezierConnection c){return read(level::getBlockState,c);}
         static Edge read(java.util.function.Function<BlockPos,BlockState> state,BezierConnection c){
             var from=c.bePositions.getFirst();var to=c.bePositions.getSecond();
+            // Create renders the primary connection. Its radius can differ when the two axes are swapped.
             return new Edge(from,to,RailPlan.point(c.starts.getFirst()),RailPlan.point(c.starts.getSecond()),
                 RailPlan.point(c.axes.getFirst()),RailPlan.point(c.axes.getSecond()),RailPlan.point(c.normals.getFirst()),
-                RailPlan.point(c.normals.getSecond()),c.getHandleLength(),state.apply(from),
+                RailPlan.point(c.normals.getSecond()),(c.primary?c:c.secondary()).getHandleLength(),state.apply(from),
                 state.apply(to),c.getMaterial().id.toString(),false);
         }
         V entry(){return start.sub(a.mul(.5));}

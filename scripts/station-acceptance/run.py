@@ -3,7 +3,7 @@ from pathlib import Path
 import nbtlib as n
 sources=Path(__file__).resolve().parent
 project=sources.parent.parent
-version=sys.argv[1] if len(sys.argv)>1 else '39'
+version=sys.argv[1] if len(sys.argv)>1 else '40'
 qa='NetworkAcceptance' if int(version)>=39 else 'StationAcceptance'
 here=project/('build/alpha'+version+'-qa')
 here.mkdir(parents=True,exist_ok=True)
@@ -66,6 +66,7 @@ else:
     state['Name']=n.String('pantographsandwires:h_beam_mast_galvanized')
     state['Properties']=n.Compound({'facing':n.String('east'),'rotation':n.String('1')})
 tpl.save(config/'rail-templates.nbt',gzipped=True)
+if int(version)>=40:shutil.copyfile(sources/'asymmetric-track.snbt',run/'asymmetric-track.snbt')
 world_name='AcceptanceFull'+str(len(list((run/'saves').glob('AcceptanceFull*'))))
 if os.environ.get('ACL_RESUME'): world_name=os.environ['ACL_RESUME']
 world=run/'saves'/world_name;world.mkdir(parents=True,exist_ok=True)

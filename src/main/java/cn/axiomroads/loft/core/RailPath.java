@@ -65,6 +65,7 @@ public final class RailPath {
         var samples=new ArrayList<V>();
         var knots=new ArrayList<Integer>();
         if(spec.mode()==3){
+            controls=alignLockedRuns(controls,spec);
             var dirs=new ArrayList<V>();
             for(int i=0;i<controls.size();i++){
                 var a=controls.get(Math.max(0,i-1));var b=controls.get(i);var c=controls.get(Math.min(i+1,controls.size()-1));
@@ -109,6 +110,24 @@ public final class RailPath {
             require(angle<.00001 || (a.horizontal()+b.horizontal())*.5/angle>=31.9,"曲率半径小于 32 格，请放缓曲线");
         }
         cantBreaks=autoCant?findCantBreaks():new double[0];
+    }
+    // The Axiom gizmos store voxel centres. Recover a common straight through rounded interior points.
+    private static List<V> alignLockedRuns(List<V> controls,RailAlignment.Spec spec){
+        var aligned=new ArrayList<>(controls);
+        for(int start=0;start+2<controls.size();start++){
+            if(!spec.straight(start)||!spec.straight(start+1))continue;
+            int end=start+2;
+            while(end+1<controls.size()&&spec.straight(end))end++;
+            V origin=controls.get(start),axis=controls.get(end).sub(origin).unit();
+            for(int i=start+1;i<end;i++){
+                V delta=controls.get(i).sub(origin);
+                V projected=origin.add(axis.mul(delta.dot(axis)));
+                require(projected.distance(controls.get(i))<=1.0,"两个锁角直段间需要曲线过渡");
+                aligned.set(i,projected);
+            }
+            start=end-1;
+        }
+        return aligned;
     }
     public RailAlignment alignment(){return alignment;}
     public double length() { return alignment!=null?alignment.length():stations[stations.length-1]; }

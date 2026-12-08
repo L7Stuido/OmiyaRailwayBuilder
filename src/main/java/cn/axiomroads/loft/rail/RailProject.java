@@ -29,8 +29,8 @@ final class RailProject {
         require(records.size()<LIMIT-1||!fresh,"一个工程最多 32 条路径");
         CompoundTag result;
         if(fresh){
-            target=old+1;
-            for(var t:records)target=Math.max(target,((CompoundTag)t).getInt("Id")+1);
+            var occupied=routes(draft).keySet();
+            for(target=0;occupied.contains(target);target++){}
             result=draft.copy();result.put("PathPoints",new ListTag());result.put("RailAnchors",new CompoundTag());
             result.remove("RailExisting");result.remove("RailSpanGroup");result.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.LEGACY));
         }else{
@@ -52,6 +52,58 @@ final class RailProject {
             routes.put(entry.getInt("Id"),entry.getCompound("Settings"));
         }
         return routes;
+    }
+    /** A branch owns its anchors, so removing a parent also removes dependent drafts. */
+    static SortedSet<Integer> removalSet(CompoundTag draft,int target){
+        var routes=routes(draft);
+        require(routes.containsKey(target),"找不到这条股道");
+        var project=draft.getCompound(KEY);
+        var removed=new TreeSet<Integer>();
+        removed.add(target);
+        boolean changed;
+        do {
+            changed=false;
+            for(int id:routes.keySet()){
+                String key=Integer.toString(id);
+                for(String field:List.of("Parents","EndParents")){
+                    var links=project.getCompound(field);
+                    if(links.contains(key,Tag.TAG_INT)&&removed.contains(links.getInt(key)))changed|=removed.add(id);
+                }
+                String selection=project.getCompound("Surveys").getString(key);
+                if(!selection.isEmpty())for(String lane:selection.split(","))
+                    if(removed.stream().anyMatch(parent->Integer.toString(parent+1).equals(lane.trim())))changed|=removed.add(id);
+            }
+        }while(changed);
+        return removed;
+    }
+    static CompoundTag remove(CompoundTag draft,int target){
+        var removed=removalSet(draft,target);
+        var survivors=routes(draft);
+        removed.forEach(survivors::remove);
+        int active=active(draft);
+        var next=draft.copy();
+        if(survivors.isEmpty()){
+            active=0;
+            next.put("PathPoints",new ListTag());
+            next.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.nodes(0)));
+            next.put("RailAnchors",new CompoundTag());
+            next.remove("RailExisting");
+            next.remove("RailSpanGroup");
+        }else if(removed.contains(active)){
+            active=survivors.keySet().stream().filter(id->!survivors.get(id).contains("RailExisting"))
+                .findFirst().orElse(survivors.firstKey());
+            next=slot(draft,active,false);
+        }
+        var project=next.getCompound(KEY);
+        var entries=project.getList("Routes",Tag.TAG_COMPOUND);
+        entries.removeIf(tag->removed.contains(((CompoundTag)tag).getInt("Id")));
+        project.put("Routes",entries);
+        for(String field:List.of("Parents","EndParents","Surveys"))
+            for(int id:removed)project.getCompound(field).remove(Integer.toString(id));
+        project.putIntArray("Skipped",Arrays.stream(project.getIntArray("Skipped")).filter(id->!removed.contains(id)).toArray());
+        project.putInt("Active",active);
+        next.put(KEY,project);
+        return next;
     }
     /** Offset the control polygon using the intersection of adjacent parallel tangents. */
     static CompoundTag parallel(CompoundTag draft,int count,double spacing){
