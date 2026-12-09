@@ -18,7 +18,7 @@ public class NetworkAcceptance {
  com.moulberry.axiom.tools.path.PathTool tool;
  RailPlan preview;BlockPos from,to;CompoundTag groupDraft;Set<BlockPos> tracked;
  void check(boolean b,String s){if(!b)throw new IllegalStateException(s);}
- public NetworkAcceptance(){NeoForge.EVENT_BUS.addListener(this::tick);}
+ public NetworkAcceptance(){NeoForge.EVENT_BUS.addListener(this::tick);NeoForge.EVENT_BUS.addListener(this::startFrame);NeoForge.EVENT_BUS.addListener(this::endFrame);}
  Object field(String s)throws Exception{var f=RailMapScreen.class.getDeclaredField(s);f.setAccessible(true);return f.get(screen);}
  void view(double x,double z,double scale)throws Exception{var f=RailMapScreen.class.getDeclaredField("view");f.setAccessible(true);f.set(screen,new RailMapGeometry.View(x,z,scale));}
  RailMapGeometry.Point pt(double x,double z)throws Exception{var m=RailMapScreen.class.getDeclaredMethod("screen",double.class,double.class);m.setAccessible(true);return (RailMapGeometry.Point)m.invoke(screen,x,z);}
@@ -93,6 +93,39 @@ public class NetworkAcceptance {
   check((int)field("angleStep")==expected,"32-way nearest heading "+field("angleStep")+" expected "+expected);
   screen.keyReleased(340,0,0);
  }
+ void shortcut(int key){screen.keyPressed(341,0,2);screen.keyPressed(key,0,2);screen.keyReleased(key,0,2);screen.keyReleased(341,0,0);}
+ CompoundTag lane(int id)throws Exception{
+  if(draft().getCompound("RailProject").getInt("Active")==id)return draft();
+  for(var entry:draft().getCompound("RailProject").getList("Routes",10)){
+   var slot=(CompoundTag)entry;if(slot.getInt("Id")==id)return slot.getCompound("Settings");
+  }
+  throw new IllegalStateException("missing lane "+id);
+ }
+ void stationFixture(){
+  var server=mc.getSingleplayerServer();
+  server.submit(()->{
+   var level=server.overworld();var state=com.simibubi.create.AllBlocks.TRACK.getDefaultState();
+   for(int lane=0;lane<24;lane++)for(int z=0;z<80;z++)level.setBlock(new BlockPos(560+lane*2,-59,245+z),state,2);
+  }).join();
+ }
+ long frameStart;boolean measureFrames;
+ final List<Long> mapFrames=new ArrayList<>();
+ void startFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre e){if(measureFrames)frameStart=System.nanoTime();}
+ void endFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Post e){if(measureFrames&&frameStart!=0)mapFrames.add(System.nanoTime()-frameStart);}
+ void benchMap()throws Exception{
+  var refresh=RailMapScreen.class.getDeclaredMethod("refreshNodes");refresh.setAccessible(true);
+  var elapsed=new long[32];
+  var cache=field("trackCache");var chunks=cache.getClass().getDeclaredField("chunks");chunks.setAccessible(true);var cold=new long[8];
+  for(int i=0;i<elapsed.length;i++){
+   view(607+i%5,250,i%2==0?1.8:2.3);
+   long start=System.nanoTime();refresh.invoke(screen);elapsed[i]=System.nanoTime()-start;
+  }
+  for(int i=0;i<cold.length;i++){((Map<?,?>)chunks.get(cache)).clear();long start=System.nanoTime();refresh.invoke(screen);cold[i]=System.nanoTime()-start;}
+  Arrays.sort(cold);Arrays.sort(elapsed);System.out.printf(Locale.ROOT,"ACL41 COLD p50=%.3fms%n",cold[4]/1e6);
+  check(((List<?>)field("existingLines")).size()>1000,"large yard not visible");
+  long start=System.nanoTime();right(curveStart);long right=System.nanoTime()-start;
+  System.out.printf(Locale.ROOT,"ACL41 MAP p50=%.3fms p95=%.3fms right=%.3fms paths=%d%n",elapsed[16]/1e6,elapsed[30]/1e6,right/1e6,((List<?>)field("existingLines")).size());
+ }
  void tick(ClientTickEvent.Post ev){
  if(step<0||mc.player==null||mc.level==null||delay-->0)return;
  try{
@@ -122,7 +155,17 @@ public class NetworkAcceptance {
  click("平行复制");click("编辑 2 股");view(584,100,1.1);shiftDrag(589.5,180.5,590.5,180.5);check(draft().getList("PathPoints",10).getCompound(1).getInt("X")==590,"node drag");shiftDrag(590.5,180.5,589.5,180.5);view(585,100,1.1);click("编辑 1 股");}
  case 12->{view(587,100,1.1);right(new BlockPos(584,-43,84));}
  case 13->{shot("07-branch-menu");click("从此节点分岔");left(574.5,158.5);check(draft().getCompound("RailAnchors").getCompound("Start").contains("Through"),"draft branch "+field("message"));view(587,100,1.25);screen.keyPressed(341,0,2);left(584.5,52.5);left(589.5,148.5);screen.keyReleased(341,0,0);check(draft().getCompound("RailAnchors").contains("End"),"ctrl link "+field("message"));click("全工程");camera(617,-8,34,29,22);}
- case 14->{shot("08-bezier-link");click("三维总览");delay=20;}
+ case 14->{click("编辑 1 股");view(587,100,1.25);
+ var old=lane(2).getCompound("RailAnchors").copy();var cross=lane(3).getCompound("RailAnchors").copy();
+ shiftDrag(584.5,180.5,582.5,180.5);
+ check(!old.equals(lane(2).getCompound("RailAnchors"))&&!cross.equals(lane(3).getCompound("RailAnchors")),"linked geometry "+field("message"));
+ var updated=lane(2).getCompound("RailAnchors").copy();click("编辑 2 股");shortcut(90);
+ check(old.equals(lane(2).getCompound("RailAnchors"))&&cross.equals(lane(3).getCompound("RailAnchors")),"undo after lane switch");
+ shortcut(89);check(updated.equals(lane(2).getCompound("RailAnchors")),"redo linked geometry");
+ var stable=lane(0).getList("PathPoints",10).copy();shiftDrag(582.5,180.5,584.5,21.5);
+ check(stable.equals(lane(0).getList("PathPoints",10))&&(int)field("invalidLane")>=0,"invalid edit rollback "+field("message"));
+ click("全工程");step=33;}
+ case 33->{step=15;shot("16-rebound-project");shot("08-bezier-link");click("三维总览");delay=20;}
  case 15->{shot("09-3d-tracks");click("在 Axiom 中查看");delay=40;}
  case 16->{check(com.moulberry.axiom.editor.EditorUI.isActive(),"Axiom viewport");shot("10-axiom-network");open();delay=20;}
  case 17->{screen();click("① 铺所选轨道及轨基");delay=120;}
@@ -130,16 +173,19 @@ public class NetworkAcceptance {
  for(int x=570;x<=594;x++)for(int z=16;z<=182;z++)for(int y=-61;y<0;y++){if(mc.level.getBlockEntity(new BlockPos(x,y,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==3)total++;}
  check(total==3,"native three-way junctions "+total);
  click("股道");click("删除");check(field("message").toString().contains("1、3、4"),"linked deletion "+field("message"));step=31;}
- case 31->{step=19;shot("11-delete-lane");click("确认删");
+ case 31->{step=19;shot("11-delete-lane");click("确认删");shortcut(90);
+ check(draft().getCompound("RailProject").getList("Routes",10).size()==3,"cascade undo");shortcut(89);
  check(draft().getCompound("RailProject").getInt("Active")==1&&draft().getCompound("RailProject").getList("Routes",10).isEmpty(),"surviving independent route");
  removeFirst();check(draft().getList("PathPoints",10).isEmpty(),"clear last lane");
  view(590,100,1.25);click("新建轨道");left(570.5,56.5);left(590.5,120.5);expectAngle(1,2);expectAngle(-1,1);
  left(570.5,56.5);expectAngle(1,18);expectAngle(-1,17);
  click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+25,173,0);screen.mouseReleased(x+25,173,0);
  check(draft().getCompound("RailProject").getInt("BaseK")==64,"east dial");}
- case 19->{shot("12-direction-dial");removeFirst();camera(610,-27,200,0,36);restoreCurve();delay=100;}
- case 20->{view(609,229,2.3);delay=25;}
- case 21->{shot("13-existing-rails");view(585,215,12);step=32;delay=25;}
+ case 19->{shot("12-direction-dial");removeFirst();camera(610,-27,200,0,36);restoreCurve();stationFixture();delay=100;}
+ case 20->{view(609,250,2.3);measureFrames=true;delay=25;}
+ case 21->{measureFrames=false;Collections.sort(mapFrames);check(mapFrames.size()>2,"render timing");
+ System.out.printf(Locale.ROOT,"ACL41 RENDER n=%d p50=%.3fms p95=%.3fms%n",mapFrames.size(),mapFrames.get(mapFrames.size()/2)/1e6,mapFrames.get(mapFrames.size()*95/100)/1e6);
+ benchMap();view(609,229,2.3);shot("13-existing-rails");view(585,215,12);step=32;delay=25;}
  case 32->{step=22;check(((List<?>)field("existingLines")).stream().anyMatch(line->((List<?>)line).size()>16),"offscreen endpoints");view(609,229,2.3);check(!((List<?>)field("existingLines")).isEmpty(),"grey native rail layer");
  right(curveEnd);click("设为补网起点");right(curveStart);click("至此预览补网");delay=35;}
  case 22->{var plan=host.checkedPlan();check(plan!=null&&!plan.pwWires.isEmpty(),"reverse survey "+field("message")+" "+host.feedback());
@@ -147,7 +193,12 @@ public class NetworkAcceptance {
  view(609,229,2.3);right(curveStart);click("设为补网起点");right(curveEnd);click("至此预览补网");delay=35;}
  case 23->{var plan=host.checkedPlan();check(plan!=null&&!plan.pwWires.isEmpty(),"forward curve survey "+field("message"));
  double err=curveError(plan);System.out.println("ACL40 FORWARD WIRE ERROR "+err);check(err<=.75,"forward drift "+err);
- shot("14-curve-survey");preview=plan;click("施工");delay=110;}
+ check(!plan.contactSpans.isEmpty()&&(int)field("spanIndex")>=0,"span measurements");
+ var labelMethod=RailMapScreen.class.getDeclaredMethod("spanLabel");labelMethod.setAccessible(true);
+ String label=(String)labelMethod.invoke(screen);check(!label.contains("未测"),"missing measured deck "+label);
+ System.out.println("ACL41 SPAN "+label);
+ shot("14-curve-survey");preview=plan;click("三维总览");click("下一跨");click("最大偏差跨");delay=16;step=34;}
+ case 34->{step=24;shot("17-span-inspection");click("返回二维图");click("施工");delay=110;}
  case 24->{check(host.feedback().contains("完成")||host.feedback().contains("已铺设"),"curve build "+host.feedback());
  check(preview.pwNodes.keySet().stream().allMatch(at->mc.level.getBlockEntity(at)!=null),"missing placed nodes");screen.onClose();
  if(com.moulberry.axiom.editor.EditorUI.isActive())com.moulberry.axiom.editor.EditorUI.disable();

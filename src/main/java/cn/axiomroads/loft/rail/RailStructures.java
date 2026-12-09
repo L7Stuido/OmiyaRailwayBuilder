@@ -522,6 +522,22 @@ final class RailStructures {
         var beamPositions=new HashMap<>(!precise(pole)&&RailPWConfig.hasBrackets(pole)?RailPW.brackets(plan,pole,frame(station).yaw(),item->polePos(pole,binding,item,station)):Map.<BlockPos,BlockPos>of());
         if(!precise(pole)&&pole.seeds().stream().anyMatch(s->RailPWConfig.isPW(s.state())))RailPWBrackets.trimUnmappedSupports(plan,pole,item->polePos(pole,binding,item,station),beamPositions,item->true);
         java.util.function.Function<RailRequest.Seed,BlockPos> position=item->beamPositions.getOrDefault(item.pos(),polePos(pole,binding,item,station));
+        if(plan.surveyDeck()){
+            var fit=new RailFootFit(plan,1,0,0);
+            for(var seed:pole.seeds()){
+                if(!(seed.state().getBlock() instanceof de.mrjulsen.paw.block.abstractions.IHorizontalExtensionConnectable)
+                    ||source.containsKey(seed.pos().below())&&RailPWConfig.isPW(source.get(seed.pos().below()).state()))continue;
+                var part=fine.get(seed.pos());
+                if(part==null){
+                    if(precise(pole))continue;
+                    var pos=position.apply(seed);if(pos==null)continue;
+                    part=new RailPWFrame.Part(pos,pwState(pole,seed,station),new RailPose(0,0,0));
+                }
+                fit.add(part,polePoint(pole,binding,seed,station),true);
+            }
+            double clearance=fit.clearance();
+            if(Double.isFinite(clearance))plan.footClearance.merge(station,clearance,Math::min);
+        }
         for(var seed:pole.seeds().stream().sorted(Comparator.comparingInt((RailRequest.Seed s)->isPWNode(s.state())?1:0).thenComparingInt(RailRequest.Seed::z)).toList()) {
             if(beamPositions.containsKey(seed.pos())&&beamPositions.get(seed.pos())==null)continue;
             if(!precise(pole)&&RailPWConfig.isBracket(seed.state())||seed.state().is(Blocks.STRUCTURE_VOID)||RailTemplate.isStrut(seed.state().getBlock()))continue;
@@ -611,8 +627,12 @@ final class RailStructures {
             if(binding!=null)lateral=seed.x()+source.x-.5+binding.x;
             var start=RailPlan.point(plan.pwPosition(from,fromPort,false));var end=RailPlan.point(plan.pwPosition(pos,toPort,false));
             var lane=contactLanes.get(run);
-            var error=lane==null?RailWireGeometry.measure(plan.path,lateral,oldStation,station,start,end):
-                RailWireGeometry.measure(groupPaths.get(lane),0,peerStation(groupPaths.get(lane),oldStation),peerStation(groupPaths.get(lane),station),start,end);
+            var track=lane==null?plan.path:groupPaths.get(lane);
+            double x=lane==null?lateral:0, aStation=lane==null?oldStation:peerStation(track,oldStation);
+            double bStation=lane==null?station:peerStation(track,station);
+            var error=RailWireGeometry.measure(track,x,aStation,bStation,start,end);
+            plan.addContactSpan(new RailPlan.ContactSpan(start,end,bStation-aStation,error.distance(),
+                RailWireGeometry.lateralOffset(track,x,start,aStation),RailWireGeometry.lateralOffset(track,x,end,bStation),oldStation,station));
             if(error.distance()>.75)plan.issue(BlockPos.containing(RailPlan.vec(error.wirePoint())),
                 String.format(Locale.ROOT,"P&W 接触线偏离线路 %.2f 格（上限 0.75 格），请检查此跨的腕臂位置",error.distance()));
         }

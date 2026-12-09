@@ -3,7 +3,7 @@ from pathlib import Path
 import nbtlib as n
 sources=Path(__file__).resolve().parent
 project=sources.parent.parent
-version=sys.argv[1] if len(sys.argv)>1 else '40'
+version=sys.argv[1] if len(sys.argv)>1 else '41'
 qa='NetworkAcceptance' if int(version)>=39 else 'StationAcceptance'
 here=project/('build/alpha'+version+'-qa')
 here.mkdir(parents=True,exist_ok=True)

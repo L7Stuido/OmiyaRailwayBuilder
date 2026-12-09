@@ -17,9 +17,13 @@ public final class RailMapDocument {
     }
     private CompoundTag settings;
     private State state;
-    private final ArrayDeque<State> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
+    // Settings are copy-on-write. Point drags can share all inactive NBT records.
+    private record Snapshot(State state,CompoundTag settings){}
+    private final ArrayDeque<Snapshot> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     private int revision;
-    private State gesture;
+    private Snapshot gesture;
+    private java.util.function.BiFunction<CompoundTag,CompoundTag,CompoundTag> reconnect;
+    void onGeometryChange(java.util.function.BiFunction<CompoundTag,CompoundTag,CompoundTag> listener){reconnect=listener;}
     public RailMapDocument(CompoundTag settings){this.settings=settings.copy();state=decode(settings);}
     public RailPlacement.Bridge bridge(){return RailPlacement.load(settings.getCompound("RailBridgeFine")).bridge();}
     public RailPlacement.Side side(){return RailPlacement.load(settings.getCompound("RailBridgeFine")).side();}
@@ -27,7 +31,7 @@ public final class RailMapDocument {
     public void bridge(RailPlacement.Bridge value){placement(new RailPlacement(RailExistingRoute.EMPTY,value,side()));}
     private void placement(RailPlacement options){
         var tag=options.save();
-        if(!settings.getCompound("RailBridgeFine").equals(tag)){settings.put("RailBridgeFine",tag);revision++;}
+        if(!settings.getCompound("RailBridgeFine").equals(tag)){checkpoint();settings=settings.copy();settings.put("RailBridgeFine",tag);revision++;}
     }
     boolean junction(){return settings.getCompound("RailAnchors").getCompound("Start").contains("Through");}
     void extendToward(RailPath path,double x,double z){
@@ -88,14 +92,45 @@ public final class RailMapDocument {
         if(a instanceof ListTag x&&b instanceof ListTag y){if(x.size()!=y.size())return false;for(int i=0;i<x.size();i++)if(!sameTag(x.get(i),y.get(i)))return false;return true;}
         return Objects.equals(a,b);
     }
-    public void beginGesture(){if(gesture==null)gesture=state;}
-    public void endGesture(){if(gesture!=null&&!gesture.equals(state)){undo.addLast(gesture);while(undo.size()>64)undo.removeFirst();redo.clear();}gesture=null;}
-    public boolean change(State next){if(state.equals(next))return false;if(gesture==null){undo.addLast(state);while(undo.size()>64)undo.removeFirst();redo.clear();}state=next;revision++;return true;}
-    public void undo(){if(!undo.isEmpty()){redo.addLast(state);state=undo.removeLast();revision++;}}
-    public void redo(){if(!redo.isEmpty()){undo.addLast(state);state=redo.removeLast();revision++;}}
-    public void switchRoute(CompoundTag tag){var next=decode(tag);settings=tag.copy();state=next;undo.clear();redo.clear();gesture=null;revision++;}
-    public void load(CompoundTag tag){var next=decode(tag);change(next);settings=tag.copy();revision++;}
-    public CompoundTag encode(String dimension) {
+    private Snapshot snapshot(){return new Snapshot(state,settings);}
+    private void pushUndo(Snapshot previous){
+        undo.addLast(previous);
+        while(undo.size()>64)undo.removeFirst();
+        redo.clear();
+    }
+    private void checkpoint(){if(gesture==null)pushUndo(snapshot());}
+    public void beginGesture(){if(gesture==null)gesture=snapshot();}
+    void cancelGesture(){
+        if(gesture!=null){state=gesture.state();settings=gesture.settings();gesture=null;revision++;}
+    }
+    public void endGesture(){
+        if(gesture!=null&&!gesture.equals(snapshot()))pushUndo(gesture);
+        gesture=null;
+    }
+    public boolean change(State next){
+        if(state.equals(next))return false;
+        var project=settings.getCompound(RailProject.KEY);
+        var updated=settings;
+        if(reconnect!=null&&(!project.getCompound("Parents").isEmpty()||!project.getCompound("EndParents").isEmpty())){
+            String dim=settings.getString("RailDimension");
+            updated=reconnect.apply(encode(dim,state),encode(dim,next));
+        }
+        checkpoint();settings=updated;state=next;revision++;return true;
+    }
+    private void restore(ArrayDeque<Snapshot> from,ArrayDeque<Snapshot> to){
+        endGesture();
+        if(from.isEmpty())return;
+        to.addLast(snapshot());
+        var target=from.removeLast();
+        state=target.state();settings=target.settings();revision++;
+    }
+    public void undo(){restore(undo,redo);}
+    public void redo(){restore(redo,undo);}
+    public void switchRoute(CompoundTag tag){var next=decode(tag);checkpoint();state=next;settings=tag.copy();revision++;}
+    void navigate(CompoundTag tag){var next=decode(tag);state=next;settings=tag.copy();revision++;}
+    public void load(CompoundTag tag){switchRoute(tag);}
+    public CompoundTag encode(String dimension){return encode(dimension,state);}
+    private CompoundTag encode(String dimension,State state){
         var tag=settings.copy();tag.remove("PlayerPosX");tag.remove("PlayerPosY");tag.remove("PlayerPosZ");
         tag.putInt("RailMapVersion",1);tag.putString("RailDimension",dimension);tag.putBoolean("ConnectedLoftRail",true);tag.putInt("ConnectedLoftShape",2);tag.putInt("CurveType",4);tag.putBoolean("Looped",false);
         var alignment=RailAlignmentIO.save(state.alignment);if(state.alignment.grades().size()==1&&Math.abs(state.alignment.grades().getFirst().perMille()-state.grade)<1e-7)alignment.put("Grades",new ListTag());

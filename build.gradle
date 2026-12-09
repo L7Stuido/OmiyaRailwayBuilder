@@ -11,10 +11,13 @@ neoForge {
     mods { axiom_connected_loft { sourceSet(sourceSets.main) } }
 }
 // Compile-only local inputs; the addon never bundles Axiom or Connector.
-def gameMods = providers.gradleProperty("gameMods").orElse("C:/Minecraft/.minecraft/versions/1.21.1SS43/mods").get()
-def mappedAxiom = file(providers.gradleProperty('axiomApiJar').orElse(gameMods + "/.connector/Axiom-5.4.2-for-MC1.21.1_mapped_moj_1.21.1.jar").get())
+def gameMods = providers.gradleProperty("gameMods").orElse(providers.environmentVariable("RAIL_GAME_MODS")).orElse("C:/Minecraft/.minecraft/versions/1.21.1SS43/mods").get()
+def generatedApi = file("build/axiom-api/Axiom-6.1.3-mojmap-compile.jar")
+def mappedAxiom = file(providers.gradleProperty('axiomApiJar').orElse(providers.environmentVariable('RAIL_AXIOM_API')).orElse(generatedApi.isFile() ? generatedApi.absolutePath : gameMods + "/.connector/Axiom-5.4.2-for-MC1.21.1_mapped_moj_1.21.1.jar").get())
 if (!mappedAxiom.isFile()) throw new GradleException("Missing mapped Axiom; set -PaxiomApiJar=<Mojang-mapped JAR> or -PgameMods=<mods directory>")
-def axiomClientApi = providers.gradleProperty('axiomClientApiJar')
+def axiomClientApi = providers.gradleProperty('axiomClientApiJar').orElse(providers.environmentVariable('RAIL_AXIOM_CLIENT_API'))
+if (mappedAxiom == generatedApi && !axiomClientApi.isPresent()) axiomClientApi = providers.provider { new File(generatedApi.parentFile, 'axiomclientapi-mojmap-compile.jar').absolutePath }
+if (!file(gameMods).isDirectory()) throw new GradleException("Set RAIL_GAME_MODS or -PgameMods to the modpack's mods directory")
 repositories { mavenCentral() }
 def fabricJar = fileTree(dir: gameMods, include: 'forgified-fabric-api-*.jar').singleFile
 def extractFabric = tasks.register('extractFabricCompileApi', Sync) {

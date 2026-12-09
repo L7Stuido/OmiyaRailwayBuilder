@@ -96,6 +96,18 @@ final class RailFootFit {
         }
         if(!rects.isEmpty())pads.add(rects);
     }
+    /** Largest supported edge clearance, measured in sixteenths up to four blocks. */
+    double clearance(){
+        if(pads.isEmpty())return Double.NaN;
+        int low=-1,high=65;
+        while(high-low>1){
+            int mid=(high+low)/2;
+            boolean fits=true;
+            for(var pad:pads)for(var rect:pad)if(rect.gaps(this,0,0,mid/16.0,false)>0)fits=false;
+            if(fits)low=mid;else high=mid;
+        }
+        return low/16.0;
+    }
     Shift choose(boolean fullSupportOnly){
         Shift best=new Shift(0,0,false,false,false);
         double bestWorst=Double.POSITIVE_INFINITY,bestGaps=Double.POSITIVE_INFINITY,bestMargin=Double.POSITIVE_INFINITY;

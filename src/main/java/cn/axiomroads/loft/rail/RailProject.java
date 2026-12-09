@@ -98,7 +98,7 @@ final class RailProject {
         var entries=project.getList("Routes",Tag.TAG_COMPOUND);
         entries.removeIf(tag->removed.contains(((CompoundTag)tag).getInt("Id")));
         project.put("Routes",entries);
-        for(String field:List.of("Parents","EndParents","Surveys"))
+        for(String field:List.of("Parents","EndParents","Surveys","StartFractions","EndFractions"))
             for(int id:removed)project.getCompound(field).remove(Integer.toString(id));
         project.putIntArray("Skipped",Arrays.stream(project.getIntArray("Skipped")).filter(id->!removed.contains(id)).toArray());
         project.putInt("Active",active);

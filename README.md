@@ -6,7 +6,7 @@
 
 **铁路（Create／RailX＋CEE／P&W）**：支持贝塞尔路径与铁路定线，铺设真实轨道、轨基、CEE／P&W 杆架及原生接触网和电线。定线可用交点＋半径或逐段延伸编辑，支持 100～3000m 固定半径、256 档直线方向、分段坡度、竖曲线、回旋线和自动内倾超高。支持单线／复线／四线、参数保存和铁路撤销。
 
-当前版本为 **0.3.0-alpha.40**，面向 Minecraft 1.21.1、NeoForge 21.1.248 和 RailX **0.2.0-build.18**。构建产物位于 `build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.40.jar`。[铁路施工总教程](docs/铁路施工总教程.html) · [开发环境与构建命令](docs/alpha35-开发交接.md#构建)
+当前版本为 **0.3.0-alpha.41**，面向 Minecraft 1.21.1、NeoForge 21.1.248 和 RailX **0.2.0-build.18**。构建产物位于 `build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.41.jar`。[铁路施工总教程](docs/铁路施工总教程.html) · [开发环境与构建命令](docs/开发者构建.md)
 
 **二维多轨施工**　在「股道」保存单线轨基，点「新建轨道」后左键绘点，右键轨道节点分岔，Ctrl 依次点击两个节点连接股道。Shift 右拖移动节点，在「基准方向」轮盘设定 Shift 直线方向，Shift 加滚轮从当前切线附近开始，每档 11.25°。每行可删除股道草稿，确认前会列出关联编号。灰线显示已加载的实轨。「全工程」定位所有线路，「三维总览」可将整张草图带到 Axiom 里查看。轨道和轨基铺好后，在「网架」保存单线或复线网架，勘测所选实轨，点选架位调整架宽。以前存进轨基槽的混合模板可直接提取网架。[实机图文教程](docs/铁路施工总教程.html#network) · [工程修改日志](docs/工程修改日志.md)
 
@@ -91,7 +91,7 @@ alpha.37 修复准星移到 Sable 车体上时的长帧。P&W 拾取按原始射
 
 ## 使用
 
-1. 将 build/libs/axiom-connected-loft-1.21.1-0.3.0-alpha.36.jar 放进客户端的 mods 文件夹，替换旧版附属模组，与现有 Axiom、Connector 共存，重新启动游戏。铁路模式在多人游戏中还需服务端安装相同版本。
+1. 将当前发行页的安装 JAR 放进客户端的 mods 文件夹，替换旧版附属模组，与现有 Axiom、Connector 共存，重新启动游戏。铁路模式在多人游戏中还需服务端安装相同版本。
 2. 复制模板到 Axiom 剪贴板。与原 Custom 模式一致：剪贴板 **X 是横向、Y 是高度、Z 是沿道路重复的方向**。
 3. 打开钢笔工具，选「线（DDA）」或「贝塞尔曲线」等支持形状的曲线类型。
 4. 在「形状」下拉框选择 **放样（连续剪贴板）**。
@@ -165,15 +165,7 @@ alpha.37 修复准星移到 Sable 车体上时的长帧。P&W 拾取按原始射
 
 ## 构建与验证
 
-先让 Axiom 通过 Connector 启动一次，以生成 Mojmap 编译输入。项目仅编译引用本地映射后的 Axiom / Client API 和 Fabric API，**不会打包这些模组的类**。
-
-~~~powershell
-.\gradlew.bat build
-# 游戏目录不同时：
-.\gradlew.bat build "-PgameMods=D:/Minecraft/instance/mods"
-~~~
-
-默认目录为此次任务指定的 C:/Minecraft/.minecraft/versions/1.21.1SS43/mods。Gradle 使用 Java 21，首次构建需要下载依赖；已有缓存可加 --offline。
+从公开源码或源码 ZIP 构建，请按[开发者构建说明](docs/开发者构建.md)指定开发实例、生成对应的 Axiom 编译接口，再运行 Gradle Wrapper。
 
 build/reports/tests/test/index.html 是自动测试报告；build/verification/diagonal-road.csv 为生产采样器生成的几何测试样本，converted-slope.csv 记录实际道路选型的坐标、方块 ID、朝向和半高状态。测试覆盖 45°标线、72 个水平角度单列灯杆／单截面灯臂、负坐标、源周期相位、上下降、弯道、闭环、空气语义、上限拒绝、成对转角和反向绘制一致性、跨材料半高边界、坡顶、埋藏标记、选项撤销编码，以及真实 Axiom 字节码的 Mixin 转换和支撑填充变量注入验证。道路资源测试直接读取用户 KRoads JAR，核对 14 个所用 ID 的注册、方块状态与半高碰撞形状。
 

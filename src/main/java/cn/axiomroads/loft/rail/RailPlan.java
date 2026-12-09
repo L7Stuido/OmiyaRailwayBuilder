@@ -62,6 +62,14 @@ public final class RailPlan {
     public record Strut(BlockPos from,net.minecraft.core.Direction fromFacing,BlockPos to,net.minecraft.core.Direction toFacing) {}
     public record PWPort(Vec3 contact,Vec3 tension) {}
     public record PWNode(net.minecraft.nbt.CompoundTag config,List<PWPort> ports,boolean catenary) {}
+    public record ContactSpan(V from,V to,double spacing,double deviation,double fromOffset,double toOffset,double startStation,double endStation){}
+    public final List<ContactSpan> contactSpans=new ArrayList<>();
+    final Map<Double,Double> footClearance=new HashMap<>();
+    int worstSpan=-1;
+    void addContactSpan(ContactSpan span){
+        if(worstSpan<0||span.deviation()>contactSpans.get(worstSpan).deviation())worstSpan=contactSpans.size();
+        contactSpans.add(span);
+    }
     public record PWWire(BlockPos from,BlockPos to,int port,int toPort) {public PWWire(BlockPos from,BlockPos to,int port){this(from,to,port,port);}}
     public final Map<BlockPos,PWNode> pwNodes=new LinkedHashMap<>();
     public final List<PWWire> pwWires=new ArrayList<>();
@@ -220,7 +228,8 @@ public final class RailPlan {
             }
             for(int i=1;i<stations.size();i++) fit(seed,block,line,stations.get(i-1),stations.get(i),0);
             terminals.add(line.lastEntry().getValue().pos());
-            for(var n:line.values()) {
+            for(var entry:line.entrySet()) {
+                var n=entry.getValue();nodeStations.put(n.pos(),entry.getKey());
                 if(nodes.putIfAbsent(n.pos,n)!=null)overlappingTracks.add(n.pos);
                 nodeSourceY.put(n.pos,seed.y()+seed.offsetY());
             }
@@ -307,6 +316,8 @@ public final class RailPlan {
         }
         return result;
     }
+    final Map<BlockPos,Double> nodeStations=new HashMap<>();
+    RailRequest designRequest(){return request;}
     Map<BlockPos,RailAnchors.Anchor> designNodes(){
         var all=new HashMap<>(plannedJunctions());
         if(curves.isEmpty())return all;

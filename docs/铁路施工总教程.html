@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路施工总教程 · Connected Loft alpha.40</title>
+<title>铁路施工总教程 · Connected Loft alpha.41</title>
 <style>
 :root{color-scheme:light;--ink:#182e37;--muted:#415b61;--line:#c2d0ca;--paper:#fffefa;--green:#145548}
 *{box-sizing:border-box}body{margin:0;background:#eef1ec;color:var(--ink);font:17px/1.75 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -15,13 +15,14 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;vertical-align:t
 @media print{body{background:white}main{box-shadow:none;max-width:none;padding:0}nav{display:none}figure,tr{break-inside:avoid}h2,h3{break-after:avoid}}
 </style>
 </head><body><main>
-<header><p>Minecraft 1.21.1　/　Axiom Connected Loft 0.3.0-alpha.40</p>
+<header><p>Minecraft 1.21.1　/　Axiom Connected Loft 0.3.0-alpha.41</p>
 <h1>铁路施工总教程</h1>
 <p>新建线路从准备模板开始。已有轨道只想加接触网，可以直接跳到「既有线补网」。</p></header>
 <nav aria-label="章节">
-<a href="#lanes">股道删除、方向与弯轨补网</a><a href="#network">二维多轨与补网</a><a href="#station">双线进四股站场</a>
+<a href="#edit">工程修改与逐跨检查</a><a href="#lanes">股道删除、方向与弯轨补网</a><a href="#network">二维多轨与补网</a><a href="#station">双线进四股站场</a>
 <a href="#start">安装与模板</a><a href="#route">铺第一条线</a><a href="#branch">主线带支线</a><a href="#continue">分段续建</a><a href="#retrofit">既有线补网</a><a href="#bridge">桥缘与重接线</a><a href="#terrain">桥隧与坡道</a><a href="#history">存档与撤销</a><a href="#help">常见问题</a>
 </nav>
+<section id="edit"><h2>修改整个工程</h2><h3>移动主线，检查支线和渡线</h3><p>在股道页用 Shift 加右键拖动主线控制点。已关联的支线或渡线按原接点在父线上的相对里程，重选同类原生节点，更新端点方向和坡面。一次拖动作为一笔编辑保存。若落点放不下道岔，地图保留最近一次有效位置并显示原因。按 Ctrl+Z 撤销、Ctrl+Y 重做；即使切换了股道，仍能恢复节点和关联。删除主线后也可撤销，勘测草稿和勾选状态会随之恢复。此记录保存在当前打开的地图中。</p><figure><a href="rail-guide-assets/network/16-rebound-project.jpg"><img src="rail-guide-assets/network/16-rebound-project.jpg" alt="主线、支线和渡线完成联动编辑；过短的后续拖动被退回。" loading="lazy"></a><figcaption>主线、支线和渡线完成联动编辑；过短的后续拖动被退回。</figcaption></figure><h3>检查每跨接触线</h3><p>勘测或设计预览完成后，橙色线标出最大偏差跨。左键点击线段读数，点击挂架可继续调架。三维总览可切换「上一跨」「下一跨」，或点击「最大偏差跨」返回。状态栏依次显示杆距、整跨最大横偏、两个挂点的有符号横偏和两端 P&amp;W 脚座余量，单位均为格。余量按最紧的脚座取值，向下取整至 1/16 格，最大显示 ≥4。悬出和未测会分别标明。</p><figure><a href="rail-guide-assets/network/17-span-inspection.jpg"><img src="rail-guide-assets/network/17-span-inspection.jpg" alt="三维预览以橙线标出正在查看的跨，顶部同时显示测量值。" loading="lazy"></a><figcaption>三维预览以橙线标出正在查看的跨，顶部同时显示测量值。</figcaption></figure><h3>在重叠线路中选线</h3><p>鼠标移到灰色实轨上可高亮该段。右键选起点后，在终点打开菜单会高亮可识别的整段补网区间。一个区间有多条可达股道时，在目标股道上用「经此股道」指定途经点。</p></section>
 <section id="lanes">
 <h2>股道列表、方向轮盘与弯轨补网</h2>
 <h3>删除一股草稿</h3><p>在左侧「股道」找到对应编号，点该行「删除」。底部显示将移除的草稿编号。再点同一行「确认删」执行，Esc 可取消。删除父线会连带清理依赖它的支线、连道和勘测草稿。删除最后一股后，可以直接画新线。已铺进世界的轨道可通过「施工撤销」处理。</p><figure><a href="rail-guide-assets/network/11-delete-lane.jpg"><img src="rail-guide-assets/network/11-delete-lane.jpg" alt="删除第 1 股前，底部列出受影响的 1、3、4 号，独立的第 2 股保留。" loading="lazy"></a><figcaption>删除第 1 股前，底部列出受影响的 1、3、4 号，独立的第 2 股保留。</figcaption></figure>

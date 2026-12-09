@@ -14,7 +14,7 @@ public final class RailMapScene {
     private void add(int color,Vec3 a,Vec3 b){
         if(a!=null&&b!=null&&a.distanceToSqr(b)>1e-10)layers.computeIfAbsent(color,k->new ArrayList<>()).add(new Line(a,b));
     }
-    RailMapScene(Map<Integer,List<V>> routes,RailPlan overhead){
+    RailMapScene(Map<Integer,List<V>> routes,RailPlan overhead,int selectedSpan){
         routes.forEach((id,line)->{
             for(int i=1;i<line.size();i++){
                 var a=RailPlan.vec(line.get(i-1));var b=RailPlan.vec(line.get(i));
@@ -33,6 +33,13 @@ public final class RailMapScene {
         for(var w:overhead.terminalWires)add(0xff91dca8,overhead.terminalPosition(w.from(),w.fromId()),overhead.terminalPosition(w.to(),w.toId()));
         for(var w:overhead.pwWires)for(boolean tension:new boolean[]{false,true})
             add(tension?0xffdad8bc:0xffffce4a,overhead.pwPosition(w.from(),w.port(),tension),overhead.pwPosition(w.to(),w.toPort(),tension));
+        if(selectedSpan>=0&&selectedSpan<overhead.contactSpans.size()){
+            var span=overhead.contactSpans.get(selectedSpan);
+            var start=RailPlan.vec(span.from());
+            var end=RailPlan.vec(span.to());
+            add(0xffff7045,start.add(0,.08,0),end.add(0,.08,0));
+            for(var v:List.of(start,end))add(0xffff7045,v.add(0,-.5,0),v.add(0,.5,0));
+        }
         for(var s:overhead.struts)add(0xff83cfee,s.from().getCenter(),s.to().getCenter());
     }
     private static Vec3 corner(net.minecraft.core.BlockPos at,RailPose pose,int i){

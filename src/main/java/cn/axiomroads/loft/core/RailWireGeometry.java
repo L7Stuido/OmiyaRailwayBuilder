@@ -23,6 +23,13 @@ public final class RailWireGeometry {
         return new Error(worst,location);
     }
 
+    public static double lateralOffset(RailPath path,double lateral,V mount,double hint){
+        double s=station(path,lateral,mount,hint);
+        var delta=mount.sub(point(path,lateral,s));
+        var tangent=path.frame(Math.clamp(s,0,path.length()),lateral,0,false,0).tangent();
+        return (delta.x()*tangent.z()-delta.z()*tangent.x())/tangent.horizontal();
+    }
+
     private static double station(RailPath path,double lateral,V point,double hint) {
         double s=hint;
         for(int i=0;i<6;i++) {

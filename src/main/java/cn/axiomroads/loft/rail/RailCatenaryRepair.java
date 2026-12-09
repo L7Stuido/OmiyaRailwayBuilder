@@ -1,6 +1,7 @@
 package cn.axiomroads.loft.rail;
 
 import cn.axiomroads.loft.core.RailPath;
+import cn.axiomroads.loft.core.RailWireGeometry;
 import cn.axiomroads.loft.core.RailPath.V;
 import net.minecraft.core.BlockPos;
 import java.util.*;
@@ -65,8 +66,16 @@ final class RailCatenaryRepair {
                     if(new HashSet<>(result).size()==result.size()){relocate(plan,run,result);chosen=result;}
                 }
             }
-            if(wires)for(int i=1;i<run.size();i++)if(spanError(spans.get(i),chosen.get(i-1),chosen.get(i))>.75)
-                plan.issue(chosen.get(i),"CEE 接触线偏离超过 0.75 格，水平 ±8 格内无法完成整跨对齐；请缩短模板总长度，或启用独立网架自动缩跨");
+            if(wires)for(int i=1;i<run.size();i++){
+                var a=run.get(i-1);var b=run.get(i);var start=RailPlan.point(chosen.get(i-1).getBottomCenter());var end=RailPlan.point(chosen.get(i).getBottomCenter());
+                var tangent=path.frame(b.station(),0,0,false,0).tangent();var delta=b.target().sub(path.at(b.station()));
+                double lateral=(delta.x()*tangent.z()-delta.z()*tangent.x())/tangent.horizontal();
+                double deviation=spanError(spans.get(i),chosen.get(i-1),chosen.get(i));
+                double fromOffset=RailWireGeometry.lateralOffset(path,lateral,start,a.station()),toOffset=RailWireGeometry.lateralOffset(path,lateral,end,b.station());
+                plan.addContactSpan(new RailPlan.ContactSpan(start,end,b.station()-a.station(),Math.max(deviation,Math.max(Math.abs(fromOffset),Math.abs(toOffset))),
+                    fromOffset,toOffset,a.station(),b.station()));
+                if(deviation>.75)plan.issue(chosen.get(i),"CEE 接触线偏离超过 0.75 格，请缩短杆距或调整模板");
+            }
         }
     }
     private static List<V> spanTargets(RailPath path,Holder a,Holder b) {
