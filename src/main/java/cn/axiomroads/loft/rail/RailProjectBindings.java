@@ -70,6 +70,7 @@ final class RailProjectBindings {
                         var points=settings.getList("PathPoints",Tag.TAG_COMPOUND);
                         if(!points.isEmpty()){
                             var pos=updated.path.at(updated.nodeStations.get(replacement.pos()));
+                            if(settings.getBoolean("RailTrackAxis"))pos=new cn.axiomroads.loft.core.RailPath.V(replacement.center().x(),pos.y(),replacement.center().z());
                             var point=points.getCompound(first?0:points.size()-1);
                             point.putInt("X",(int)Math.floor(pos.x()));point.putInt("Y",(int)Math.floor(pos.y()));point.putInt("Z",(int)Math.floor(pos.z()));
                         }

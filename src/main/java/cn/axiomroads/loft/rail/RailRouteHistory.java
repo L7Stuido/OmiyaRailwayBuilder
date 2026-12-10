@@ -22,6 +22,7 @@ final class RailRouteHistory extends SavedData {
             var tag=new CompoundTag();var pos=BlockPos.containing(RailPlan.vec(p));
             tag.putInt("X",pos.getX());tag.putInt("Y",pos.getY());tag.putInt("Z",pos.getZ());points.add(tag);
         }
+        if(r.base().pivot()!=(r.base().width()-1)/2)draft.putBoolean("RailTrackAxis",true);
         draft.put("PathPoints",points);draft.put("RailAlignment",RailAlignmentIO.save(r.alignment()));
         draft.put("RailAnchors",r.anchors().save());draft.put("RailBridgeFine",new RailPlacement(RailExistingRoute.EMPTY,r.placement().bridge(),r.placement().side()).save());
         if(!r.placement().group().equals(RailSpanGroup.EMPTY))draft.put("RailSpanGroup",r.placement().group().save());

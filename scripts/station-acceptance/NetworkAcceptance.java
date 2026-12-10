@@ -53,7 +53,7 @@ public class NetworkAcceptance {
    var region=new com.moulberry.axiom.render.regions.ChunkedBlockRegion();
    for(var part:sample.seeds())region.addBlockWithoutDirty(part.x(),part.y(),part.z(),part.state());
    region.dirtyAll();com.moulberry.axiom.clipboard.Clipboard.INSTANCE.setClipboard(region,new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>(),List.of(),"偏置轨基 20×5",0,false);
-   offsetX=rail.x()-sample.pivot();railHeight=rail.y();return;
+   offsetX=(int)(rail.x()-sample.pivot());railHeight=rail.y();return;
   }
   var track=RailTemplate.load(disk().getCompound("Base")).seeds().stream()
       .filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock).findFirst().orElseThrow();
@@ -70,6 +70,51 @@ public class NetworkAcceptance {
  BlockPos point(int id,int index)throws Exception{
   var t=lane(id).getList("PathPoints",10).getCompound(index);
   return new BlockPos(t.getInt("X"),t.getInt("Y"),t.getInt("Z"));
+ }
+ void loadDraft(CompoundTag tag)throws Exception{
+  var load=RailMapScreen.class.getDeclaredMethod("openFile",CompoundTag.class);load.setAccessible(true);load.invoke(screen,tag);
+  view(632,100,1.3);
+ }
+ @SuppressWarnings("unchecked")
+ void verifyEnds(String label)throws Exception{
+  var line=(List<RailPath.V>)field("polyline");
+  var anchors=RailAnchors.load(draft().getCompound("RailAnchors"));
+  var endPoints=List.of(line.getFirst(),line.getLast());
+  var nativePoints=List.of(anchors.start().center(),anchors.end().center());
+  for(int i=0;i<2;i++)check(endPoints.get(i).distance(nativePoints.get(i))<1e-5,label+" end "+i+" "+endPoints+" vs "+nativePoints);
+ }
+ @SuppressWarnings("unchecked")
+ void checkBuiltConnector()throws Exception{
+  var line=(List<RailPath.V>)field("polyline");
+  double worst=0;
+  for(var edge:host.civilDesign(draft()).curves){
+   var from=edge.bePositions.getFirst();var to=edge.bePositions.getSecond();
+   var built=((TrackBlockEntity)mc.level.getBlockEntity(from)).getConnections().get(to);
+   check(built!=null,"missing built reverse connector edge");
+   if(!built.primary)built=((TrackBlockEntity)mc.level.getBlockEntity(to)).getConnections().get(from);
+   for(int i=0;i<=64;i++){
+    var v=built.getPosition(i/64.0);var p=new RailPath.V(v.x,v.y,v.z);
+    double nearest=Double.POSITIVE_INFINITY;
+    for(int j=1;j<line.size();j++)nearest=Math.min(nearest,RailPath.distanceToSegment(p,line.get(j-1),line.get(j)));
+    worst=Math.max(worst,nearest);
+   }
+  }
+  check(worst<=.25,"built connector vs preview "+worst);
+  System.out.printf(Locale.ROOT,"ACL43 PASS reverse native curve vs preview max %.5f blocks%n",worst);
+ }
+ void legacyRailPick()throws Exception{
+  var original=draft();var legacy=original.copy();legacy.remove("RailTrackAxis");
+  for(var value:legacy.getCompound("RailProject").getList("Routes",10))((CompoundTag)value).getCompound("Settings").remove("RailTrackAxis");
+  loadDraft(legacy);right(new BlockPos(625+offsetX,-43,84));click("从此节点分岔");
+  var fn=RailMapScreen.class.getDeclaredMethod("drawingOrigin");fn.setAccessible(true);
+  var origin=(RailPath.V)fn.invoke(screen);
+  check(Math.hypot(origin.x()-625.5-offsetX,origin.z()-84.5)<1e-5,"legacy shift ray origin "+origin);
+  select(625.5+offsetX,148.5,645.5+offsetX,52.5);right(new BlockPos(630,-43,110));click("建立连接");verifyEnds("reverse legacy parents");
+  // Alpha.42 saved the parent's template-baseline X/Z in the connector's pen points.
+  var oldConnector=draft();oldConnector.remove("RailTrackAxis");
+  for(var v:oldConnector.getList("PathPoints",10)){var n=(CompoundTag)v;n.putInt("X",n.getInt("X")-offsetX);}
+  loadDraft(oldConnector);verifyEnds("reopened alpha.42 connector");
+  loadDraft(original);
  }
  void open(){((RailMapAccess)tool).acl$openMap();}
  void camera(double x,double y,double z,float yaw,float pitch){var serv=mc.getSingleplayerServer();var id=mc.player.getUUID();serv.submit(()->{var pl=serv.getPlayerList().getPlayer(id);pl.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);pl.connection.teleport(x,y,z,yaw,pitch);serv.overworld().setDayTime(6000);}).join();}
@@ -181,7 +226,7 @@ public class NetworkAcceptance {
   check(base.width()==20&&base.depth()==5,"offset clipboard");
   view(632,100,1.3);click("新建轨道");left(625.5,20.5);left(625.5,84.5);left(625.5,180.5);
   click("新建轨道");left(645.5,20.5);left(645.5,52.5);
-  click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+18,191,0);screen.mouseReleased(x+18,191,0);
+  legacyRailPick();click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+18,191,0);screen.mouseReleased(x+18,191,0);
   click("基准方向  K32");select(625.5,20.5,625.5,52.5,645.5,20.5);
   check(((Set<?>)field("selection")).size()==3,"three selected "+field("message"));
  }
@@ -200,7 +245,7 @@ public class NetworkAcceptance {
  }
  case 42->{shot("19-offset-p2-menu");click("从此节点分岔");left(614.5,160.5);
   var anchor=RailAnchors.load(draft().getCompound("RailAnchors")).start();
-  check(anchor!=null&&anchor.junction()&&anchor.pos().getX()==625+offsetX&&anchor.pos().getZ()==84,"offset P2 branch "+field("message"));
+  check(anchor!=null&&anchor.junction()&&anchor.pos().getX()==625&&anchor.pos().getZ()==84,"offset P2 branch "+field("message"));
   select(645.5,52.5,625.5,148.5);
   check(draft().getCompound("RailProject").getList("Routes",10).size()==2,"second click changed draft");
   right(new BlockPos(630,-43,110));
@@ -209,18 +254,24 @@ public class NetworkAcceptance {
   var project=draft().getCompound("RailProject");
   check(project.getCompound("Parents").getInt("3")==1&&project.getCompound("EndParents").contains("3")&&project.getCompound("EndParents").getInt("3")==0&&RailAnchors.load(draft().getCompound("RailAnchors")).end()!=null,"cross-lane endpoint/marker "+field("message"));
   shortcut(90);check(!draft().getCompound("RailAnchors").contains("End"),"undo link");
-  select(645.5,52.5);click("编辑 1 股");select(625.5,180.5);
+  select(625.5,180.5);click("编辑 2 股");select(645.5,52.5);
   right(new BlockPos(630,-43,110));
   check(field("message").toString().contains("第 1 股"),"receiving end preview "+field("message"));step=46;
  }
  case 46->{shot("22-receiving-end");click("建立连接");
   check(lane(0).getList("PathPoints",10).size()==4&&point(0,3).getZ()==212,"through track extension "+field("message"));
   shortcut(90);check(lane(0).getList("PathPoints",10).size()==3&&draft().getCompound("RailProject").getList("Routes",10).size()==2,"undo both turnout and lead");
-  shortcut(89);click("① 铺所选轨道及轨基");delay=120;step=44;
+  shortcut(89);verifyEnds("reverse new connector");
+  var stable=draft().copy();var index=field("selected");
+  screen.keyPressed(261,0,0);screen.keyReleased(261,0,0);
+  check(draft().equals(stable)&&field("selected").equals(index)&&!field("message").toString().isBlank(),"Delete changed linked draft or selection");
+  step=47;
+ }
+ case 47->{shot("23-reverse-connector");click("① 铺所选轨道及轨基");delay=120;step=44;
  }
  case 44->{check(host.feedback().contains("4 条路径"),"offset civil "+host.feedback()+" "+field("message"));
-  for(int z:new int[]{84,180})check(mc.level.getBlockEntity(new BlockPos(625+offsetX,point(0,0).getY()+railHeight,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==3,"offset junction "+z);
-  System.out.println("ACL42 PASS offset P2, cross-lane endpoint, K32 axes, group undo and rollback "+host.feedback());
+  for(int z:new int[]{84,180})check(mc.level.getBlockEntity(new BlockPos(625,point(0,0).getY()+railHeight,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==3,"offset junction "+z);
+  checkBuiltConnector();System.out.println("ACL42 PASS offset P2, cross-lane endpoint, K32 axes, group undo and rollback "+host.feedback());
   shot("21-offset-turnouts");click("施工撤销");delay=60;
  }
  case 45->{removeFirst();removeFirst();clipboard(true);click("保存单线轨基");

@@ -63,6 +63,7 @@ public final class RailClient {
     private Object connection;
     private int sequence,pending;
     private RailTemplate mapBase;
+    private boolean trackAxis;
     private RailAnchors continuation=RailAnchors.NONE;
     private net.minecraft.resources.ResourceLocation continuationDimension;
     private CompoundTag project=new CompoundTag();
@@ -193,7 +194,14 @@ public final class RailClient {
         if(!a.any()||s.alignment().mode()!=2&&s.alignment().mode()!=3)return s.path();
         if(mapBase==null)try{mapBase=RailClipboard.capture();}catch(RuntimeException ignored){}
         require(mapBase!=null,"既有端点定线需要先准备轨基模板");
-        return RailPlan.createPath(new RailRequest(s.points(),mapBase,null,16,0,s.snap(),s.overrideGrade(),s.grade(),s.cant(),false,true,false).aligned(s.alignment()).anchored(a));
+        return RailPlan.createPath(new RailRequest(s.points(),mapTemplateBase(tag),null,16,0,s.snap(),s.overrideGrade(),s.grade(),s.cant(),false,true,false).aligned(s.alignment()).anchored(a));
+    }
+    private RailTemplate mapTemplateBase(CompoundTag tag){
+        var base=savedBase!=null?savedBase:mapBase;
+        return base!=null&&tag.getBoolean("RailTrackAxis")?base.onTrackAxis():base;
+    }
+    RailMapAxis mapAxis(CompoundTag tag){
+        return tag.contains("RailExisting")?RailMapAxis.ZERO:RailMapAxis.of(mapTemplateBase(tag));
     }
     public void mapBind() {
         loadTemplates();
@@ -223,7 +231,12 @@ public final class RailClient {
     public List<RailTerrain.Segment> mapSegments(){return terrain==null?List.of():terrain.segments();}
     RailPlan mapPlan(){return previewState.plan();}
     public List<RailPlan.Conflict> mapConflicts(){return previewState.plan()==null?List.of():List.copyOf(previewState.plan().conflicts());}
-    public double[] mapBounds(){if(previewState.request()!=null){var b=RailFootprint.templates(previewState.request(),terrainAdaptive?terrainConfig():null);return new double[]{b.left(),b.right()};}if(savedBase!=null)return new double[]{-savedBase.pivot()-.5,savedBase.width()-savedBase.pivot()-.5};return new double[]{-3,3};}
+    public double[] mapBounds(){var base=savedBase!=null?savedBase:mapBase;
+        if(base!=null&&base.singleTrack()){
+            double rail=base.pivot()+RailMapAxis.of(base).lateral();
+            return new double[]{-rail-.5,base.width()-rail-.5};
+        }
+        if(previewState.request()!=null){var b=RailFootprint.templates(previewState.request(),terrainAdaptive?terrainConfig():null);return new double[]{b.left(),b.right()};}if(savedBase!=null)return new double[]{-savedBase.pivot()-.5,savedBase.width()-savedBase.pivot()-.5};return new double[]{-3,3};}
     private static boolean section(String title,int rgb,boolean open){
         float r=((rgb>>16)&255)/255f,g=((rgb>>8)&255)/255f,b=(rgb&255)/255f;
         ImGui.pushStyleColor(imgui.moulberry92.flag.ImGuiCol.Header,r,g,b,1);
@@ -350,6 +363,7 @@ public final class RailClient {
     }
     private RailRequest requestFor(List<V> controls){
         var base=existing.active()?referenceTemplate():separatePoles||terrainAdaptive?savedBase:clipboardBase();
+        if(trackAxis&&base!=null&&!existing.active())base=base.onTrackAxis();
         if(existing.active()){
             require(savedPole!=null&&!terrainAdaptive,"补网需要独立网架并关闭地形施工");
             return new RailRequest(controls,base,savedPole,span[0],poleHeight[0],false,false,0,0,wires,repair,false).placement(new RailPlacement(existing,bridgeOptions(),mastSide,spanGroup));
@@ -439,6 +453,7 @@ public final class RailClient {
         require(!existing.active(),"补网路径不能铺轨");
         var template=savedBase!=null?savedBase:clipboardBase();
         require(template!=null&&template.singleTrack(),"每条股道请选择含一列轨道标记的轨基模板");
+        if(trackAxis)template=template.onTrackAxis();
         return new RailRequest(controls,template.civil(),null,span[0],0,snap,overrideGrade,grade[0],cant[0],false,repair,tunnel,
             paving,alignment.spec(grade[0]),alignment.mode[0]==0?RailAnchors.NONE:anchors);
     }
@@ -548,9 +563,9 @@ public final class RailClient {
         if(renderedProject!=project||renderedBase!=mapBase){
             var lines=new ArrayList<List<V>>();
             for(var record:project.getList("Routes",10))try{
-                var path=mapPath(((CompoundTag)record).getCompound("Settings"));var line=new ArrayList<V>();
+                var tag=((CompoundTag)record).getCompound("Settings");var path=mapPath(tag);var axis=mapAxis(tag);var line=new ArrayList<V>();
                 int steps=Math.max(1,(int)Math.ceil(path.length()/4));
-                for(int i=0;i<=steps;i++)line.add(path.at(path.length()*i/steps));lines.add(line);
+                for(int i=0;i<=steps;i++)line.add(axis.at(path,path.length()*i/steps));lines.add(line);
             }catch(IllegalArgumentException unfinished){}
             otherLines=lines;renderedBase=mapBase;renderedProject=project;
         }
@@ -853,9 +868,9 @@ public final class RailClient {
         try {var tag=NbtIo.readCompressed(file,NbtAccounter.unlimitedHeap());if(tag.isEmpty())return;var data=RailPresets.decode(tag);for(var e:data.templates().entrySet())setTemplate(e.getKey(),e.getValue());}
         catch(IOException|IllegalArgumentException ex){status="已保存的铁路模板无法读取，请重新复制保存："+ex.getMessage();}
     }
-    public void save(CompoundTag t) {if(!project.isEmpty())t.put(RailProject.KEY,project.copy());if(existing.active())t.put("RailExisting",existing.save());if(!spanGroup.equals(RailSpanGroup.EMPTY))t.put("RailSpanGroup",spanGroup.save());t.put("RailBridgeFine",new RailPlacement(RailExistingRoute.EMPTY,bridgeOptions(),mastSide).save());t.putInt("RailSelectedBend",alignment.selected[0]);t.putBoolean("RailOverrideSlope",overrideSlope);t.putInt("RailSlopeRise",slopeRise[0]);t.putInt("RailPierSpacing",pierSpacing[0]);t.putInt("RailPierMin",pierMin[0]);t.putInt("RailPierMax",pierMax[0]);t.putInt("RailPierEmbed",pierEmbed[0]);t.putBoolean("RailClearVegetation",clearVegetation);t.putInt("RailVegetationMargin",vegetationMargin[0]);t.putInt("RailVegetationAbove",vegetationAbove[0]);t.put("RailAnchors",anchors.save());t.put("RailAlignment",RailAlignmentIO.save(alignment.spec(grade[0])));t.putBoolean("RailPaving",paving.enabled());t.putInt("RailPavingWidth",paving.sideWidth());t.put("RailPavingCenter",net.minecraft.nbt.NbtUtils.writeBlockState(paving.center()));t.put("RailPavingLeft",net.minecraft.nbt.NbtUtils.writeBlockState(paving.left()));t.put("RailPavingRight",net.minecraft.nbt.NbtUtils.writeBlockState(paving.right()));t.putBoolean("RailRepair",repair);t.putBoolean("RailTunnel",tunnel);t.putFloat("RailSpan",span[0]);t.putFloat("RailGrade",grade[0]);t.putFloat("RailCant",cant[0]);t.putBoolean("RailSnap",snap);t.putBoolean("RailOverrideGrade",overrideGrade);t.putBoolean("RailWires",wires);t.putBoolean("RailSeparatePoles",separatePoles);t.putInt("RailPoleHeight",poleHeight[0]);t.putBoolean("RailFootprintPreview",footprintPreview);t.putBoolean("RailBlocksPreview",blocksPreview);t.putBoolean("RailTerrainAdaptive",terrainAdaptive);t.putInt("RailTerrainClearance",clearance[0]);}
+    public void save(CompoundTag t) {t.putBoolean("RailTrackAxis",trackAxis);if(!project.isEmpty())t.put(RailProject.KEY,project.copy());if(existing.active())t.put("RailExisting",existing.save());if(!spanGroup.equals(RailSpanGroup.EMPTY))t.put("RailSpanGroup",spanGroup.save());t.put("RailBridgeFine",new RailPlacement(RailExistingRoute.EMPTY,bridgeOptions(),mastSide).save());t.putInt("RailSelectedBend",alignment.selected[0]);t.putBoolean("RailOverrideSlope",overrideSlope);t.putInt("RailSlopeRise",slopeRise[0]);t.putInt("RailPierSpacing",pierSpacing[0]);t.putInt("RailPierMin",pierMin[0]);t.putInt("RailPierMax",pierMax[0]);t.putInt("RailPierEmbed",pierEmbed[0]);t.putBoolean("RailClearVegetation",clearVegetation);t.putInt("RailVegetationMargin",vegetationMargin[0]);t.putInt("RailVegetationAbove",vegetationAbove[0]);t.put("RailAnchors",anchors.save());t.put("RailAlignment",RailAlignmentIO.save(alignment.spec(grade[0])));t.putBoolean("RailPaving",paving.enabled());t.putInt("RailPavingWidth",paving.sideWidth());t.put("RailPavingCenter",net.minecraft.nbt.NbtUtils.writeBlockState(paving.center()));t.put("RailPavingLeft",net.minecraft.nbt.NbtUtils.writeBlockState(paving.left()));t.put("RailPavingRight",net.minecraft.nbt.NbtUtils.writeBlockState(paving.right()));t.putBoolean("RailRepair",repair);t.putBoolean("RailTunnel",tunnel);t.putFloat("RailSpan",span[0]);t.putFloat("RailGrade",grade[0]);t.putFloat("RailCant",cant[0]);t.putBoolean("RailSnap",snap);t.putBoolean("RailOverrideGrade",overrideGrade);t.putBoolean("RailWires",wires);t.putBoolean("RailSeparatePoles",separatePoles);t.putInt("RailPoleHeight",poleHeight[0]);t.putBoolean("RailFootprintPreview",footprintPreview);t.putBoolean("RailBlocksPreview",blocksPreview);t.putBoolean("RailTerrainAdaptive",terrainAdaptive);t.putInt("RailTerrainClearance",clearance[0]);}
     public void load(CompoundTag t) {
-        spanGroup=RailSpanGroup.load(t.getCompound("RailSpanGroup"));project=RailProject.load(t.getCompound(RailProject.KEY));existing=RailExistingRoute.load(t.getList("RailExisting",10));
+        trackAxis=t.getBoolean("RailTrackAxis");spanGroup=RailSpanGroup.load(t.getCompound("RailSpanGroup"));project=RailProject.load(t.getCompound(RailProject.KEY));existing=RailExistingRoute.load(t.getList("RailExisting",10));
         var placement=RailPlacement.load(t.getCompound("RailBridgeFine"));mastSide=placement.side();var bridge=placement.bridge();bridgeFine=bridge.enabled();setback[0]=(float)bridge.setback();along[0]=(float)bridge.along();lateral[0]=(float)bridge.lateral();bridgeYaw[0]=(float)bridge.yaw();lockLeft=bridge.lockLeft();precisePW=bridge.precise();
         restoredSettings=null;alignment.saveRequested=false;alignment.loadRequested=false;
         alignment.selected[0]=t.contains("RailSelectedBend")?Math.clamp(t.getInt("RailSelectedBend"),1,14):1;

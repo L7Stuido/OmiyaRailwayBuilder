@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路施工总教程 · Connected Loft alpha.42</title>
+<title>铁路施工总教程 · Connected Loft alpha.43</title>
 <style>
 :root{color-scheme:light;--ink:#182e37;--muted:#415b61;--line:#c2d0ca;--paper:#fffefa;--green:#145548}
 *{box-sizing:border-box}body{margin:0;background:#eef1ec;color:var(--ink);font:17px/1.75 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;vertical-align:t
 @media print{body{background:white}main{box-shadow:none;max-width:none;padding:0}nav{display:none}figure,tr{break-inside:avoid}h2,h3{break-after:avoid}}
 </style>
 </head><body><main>
-<header><p>Minecraft 1.21.1　/　Axiom Connected Loft 0.3.0-alpha.42</p>
+<header><p>Minecraft 1.21.1　/　Axiom Connected Loft 0.3.0-alpha.43</p>
 <h1>铁路施工总教程</h1>
 <p>新建线路从准备模板开始。已有轨道只想加接触网，可以直接跳到「既有线补网」。</p></header>
 <nav aria-label="章节">
@@ -23,7 +23,7 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;vertical-align:t
 <a href="#start">安装与模板</a><a href="#route">铺第一条线</a><a href="#branch">主线带支线</a><a href="#continue">分段续建</a><a href="#retrofit">既有线补网</a><a href="#bridge">桥缘与重接线</a><a href="#terrain">桥隧与坡道</a><a href="#history">存档与撤销</a><a href="#help">常见问题</a>
 </nav>
 <section id="select"><h2>选点、分岔与跨股连接</h2>
-<h3>从白色 P2 分岔</h3><p>右键白色 P2，点「从此节点分岔」，再左键放置支线的下一点。即使模板里的钢轨靠在轨基一侧，也可直接点设计线上的 P2。首末端提供续画，线路中间可设岔。</p><figure><a href="rail-guide-assets/network/19-offset-p2-menu.jpg"><img src="rail-guide-assets/network/19-offset-p2-menu.jpg" alt="宽 20 格的偏置轨基上，从白色 P2 打开分岔菜单。" loading="lazy"></a><figcaption>宽 20 格的偏置轨基上，从白色 P2 打开分岔菜单。</figcaption></figure>
+<h3>沿钢轨中心设点</h3><p>股道页的路径线表示两根钢轨之间的中心。单轨模板即使留有很宽的单侧轨基，白色控制点、彩色轨道节点和 Shift 方向线也都从轨心取位。打开旧工程时，地图按原模板还原钢轨的实际位置。新建股道时，左键点击的位置就是设计轨心。联机施工请将客户端与服务端一并更新至 alpha.43。</p><figure><a href="rail-guide-assets/network/23-reverse-connector.jpg"><img src="rail-guide-assets/network/23-reverse-connector.jpg" alt="使用偏置轨基反向建立的渡线在两端对准股道节点" loading="lazy"></a><figcaption>反向建立连接后，渡线两端分别落在所选股道的轨心。已接线的端点按 Delete 时保留，整股可在股道列表中删除。</figcaption></figure><h3>从白色 P2 分岔</h3><p>右键白色 P2，点「从此节点分岔」，再左键放置支线的下一点。即使模板里的钢轨靠在轨基一侧，也可直接点设计线上的 P2。首末端提供续画，线路中间可设岔。</p><figure><a href="rail-guide-assets/network/19-offset-p2-menu.jpg"><img src="rail-guide-assets/network/19-offset-p2-menu.jpg" alt="宽 20 格的偏置轨基上，从白色 P2 打开分岔菜单。" loading="lazy"></a><figcaption>宽 20 格的偏置轨基上，从白色 P2 打开分岔菜单。</figcaption></figure>
 <h3>连接两股轨道</h3><p>按住 Ctrl，依次左键选两个草稿节点。可混选白色控制点和彩色轨道节点，也可在选点之间切换编辑股道。松开 Ctrl，在图内右键，点「建立连接」。若两条同向股道都选了自由端点，菜单会提示哪一股将延长约 32 格。确认后原端点成为道岔，新的一段作为汇合后的公共轨道。Ctrl+Z 可一起撤销连接与延长段。</p><figure><a href="rail-guide-assets/network/20-cross-lane-menu.jpg"><img src="rail-guide-assets/network/20-cross-lane-menu.jpg" alt="两个节点已选，点击右键菜单的「建立连接」生成渡线。" loading="lazy"></a><figcaption>两个节点已选，点击右键菜单的「建立连接」生成渡线。</figcaption></figure><figure><a href="rail-guide-assets/network/22-receiving-end.jpg"><img src="rail-guide-assets/network/22-receiving-end.jpg" alt="同向端点汇合前，底部显示接收股编号和预计延长距离。" loading="lazy"></a><figcaption>同向端点汇合前，底部显示接收股编号和预计延长距离。</figcaption></figure>
 <h3>整组移动与锁轴</h3><p>Ctrl 左键逐个点选，再点一次可取消该点。按住 Shift，从任一选中点开始右拖。金色方框预览全部落点，松开右键一次应用。拖动中按住左 Alt，向 K 基准方向或其垂线拖动，地图沿较接近的一轴吸附到方块网格。各点保持相对间距和高程。Esc 可取消，Ctrl+Z 撤销整组。节点曲线中的彩色中间点在移动时成为控制点，每股最多 16 个。已绑定的接线端点会随父线移动，请在父线上选对应节点。</p><figure><a href="rail-guide-assets/network/18-group-selection.jpg"><img src="rail-guide-assets/network/18-group-selection.jpg" alt="K32 基准下选中两股的三个节点，其中一个是自动生成的中间点。" loading="lazy"></a><figcaption>K32 基准下选中两股的三个节点，其中一个是自动生成的中间点。</figcaption></figure></section>
 <section id="edit"><h2>修改整个工程</h2><h3>移动主线，检查支线和渡线</h3><p>在股道页用 Shift 加右键拖动主线控制点。已关联的支线或渡线按原接点在父线上的相对里程，重选同类原生节点，更新端点方向和坡面。一次拖动作为一笔编辑保存。若落点放不下道岔，整组停留在拖动前的位置并显示原因。按 Ctrl+Z 撤销、Ctrl+Y 重做；即使切换了股道，仍能恢复节点和关联。删除主线后也可撤销，勘测草稿和勾选状态会随之恢复。此记录保存在当前打开的地图中。</p><figure><a href="rail-guide-assets/network/16-rebound-project.jpg"><img src="rail-guide-assets/network/16-rebound-project.jpg" alt="主线、支线和渡线完成联动编辑；过短的后续拖动被退回。" loading="lazy"></a><figcaption>主线、支线和渡线完成联动编辑；过短的后续拖动被退回。</figcaption></figure><h3>检查每跨接触线</h3><p>勘测或设计预览完成后，橙色线标出最大偏差跨。左键点击线段读数，点击挂架可继续调架。三维总览可切换「上一跨」「下一跨」，或点击「最大偏差跨」返回。状态栏依次显示杆距、整跨最大横偏、两个挂点的有符号横偏和两端 P&amp;W 脚座余量，单位均为格。余量按最紧的脚座取值，向下取整至 1/16 格，最大显示 ≥4。悬出和未测会分别标明。</p><figure><a href="rail-guide-assets/network/17-span-inspection.jpg"><img src="rail-guide-assets/network/17-span-inspection.jpg" alt="三维预览以橙线标出正在查看的跨，顶部同时显示测量值。" loading="lazy"></a><figcaption>三维预览以橙线标出正在查看的跨，顶部同时显示测量值。</figcaption></figure><h3>在重叠线路中选线</h3><p>鼠标移到灰色实轨上可高亮该段。右键选起点后，在终点打开菜单会高亮可识别的整段补网区间。一个区间有多条可达股道时，在目标股道上用「经此股道」指定途经点。</p></section>

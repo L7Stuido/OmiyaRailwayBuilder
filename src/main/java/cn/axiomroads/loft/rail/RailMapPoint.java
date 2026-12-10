@@ -8,14 +8,14 @@ import java.util.*;
 import static cn.axiomroads.loft.core.RailPath.require;
 
 /** A visible handle on a specific lane. Automatic rail nodes have a station but no pen index. */
-record RailMapPoint(int lane,int control,double station,V position) {
-    static List<RailMapPoint> handles(int lane,CompoundTag route,RailPath path){
+record RailMapPoint(int lane,int control,double station,V position,V baseline) {
+    static List<RailMapPoint> handles(int lane,CompoundTag route,RailPath path,RailMapAxis axis){
         if(route.contains("RailExisting"))return List.of();
         var state=RailMapDocument.decode(route);
         var points=state.points();
         var controls=path==null?List.<Double>of():path.controlStations();
         var stations=new TreeMap<Double,RailMapPoint>();
-        if(path!=null)for(double s:path.trackStations())stations.put(s,new RailMapPoint(lane,-1,s,path.at(s)));
+        if(path!=null)for(double s:path.trackStations())stations.put(s,new RailMapPoint(lane,-1,s,axis.at(path,s),path.at(s)));
         var result=new ArrayList<RailMapPoint>();
         for(int i=0;i<points.size();i++){
             double s=Double.NaN;
@@ -27,7 +27,9 @@ record RailMapPoint(int lane,int control,double station,V position) {
             // The interpolating knot is the same handle as the coloured rail marker.
             var existing=stations.floorKey(s+1e-6);
             if(existing!=null&&Math.abs(existing-s)<1e-6)stations.remove(existing);
-            result.add(new RailMapPoint(lane,i,s,points.get(i)));
+            var baseline=Double.isFinite(s)?path.at(s):points.get(i);
+            var position=Double.isFinite(s)?axis.at(path,s):points.get(i);
+            result.add(new RailMapPoint(lane,i,s,position,baseline));
         }
         result.addAll(stations.values());
         return result;
@@ -66,7 +68,7 @@ record RailMapPoint(int lane,int control,double station,V position) {
                 require(pos>0&&pos<knots.size(),"请选择线路内部节点");
                 int index=pos+added++;
                 var tag=new CompoundTag();
-                tag.putInt("X",(int)Math.floor(p.position.x()));tag.putInt("Y",(int)Math.floor(p.position.y()));tag.putInt("Z",(int)Math.floor(p.position.z()));
+                tag.putInt("X",(int)Math.floor(p.baseline.x()));tag.putInt("Y",(int)Math.floor(p.baseline.y()));tag.putInt("Z",(int)Math.floor(p.baseline.z()));
                 points.add(index,tag);indices.replaceAll((key,i)->i>=index?i+1:i);indices.put(p,index);
                 int low=(1<<index)-1;
                 mask=(mask&low)|((mask&~low)<<1)|((mask&(1<<(index-1)))<<1);

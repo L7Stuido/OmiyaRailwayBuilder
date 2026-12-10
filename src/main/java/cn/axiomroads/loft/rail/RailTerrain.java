@@ -139,7 +139,7 @@ public final class RailTerrain {
         int ground;boolean columnBlocked,columnCover=true,blocked,covered=true,deep,shallow,special;
         Scan(RailRequest r,RailPlan reference,Config c) {
             request=r;path=reference.path;config=c;c.validate(r);count=(int)Math.ceil(path.length());
-            int l=-r.base().pivot(),rightBound=r.base().width()-r.base().pivot()-1;
+            int l=(int)Math.floor(-r.base().pivot()),rightBound=(int)Math.ceil(r.base().width()-r.base().pivot()-1);
             for(var t:new RailTemplate[]{c.bridge(),c.tunnel()})if(t!=null){
                 var shift=alignment(r.base(),t);
                 l=Math.min(l,(int)Math.floor(shift.lateral()-t.pivot()));
