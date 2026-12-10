@@ -357,7 +357,11 @@ final class RailStructures {
         return s;
     }
     private void groupPoles(RailTemplate pole,List<Port> ports){
-        var paths=new ArrayList<RailPath>();paths.add(plan.path);for(var peer:request.placement().group().peers())paths.add(peer.geometry());
+        var paths=new ArrayList<RailPath>();paths.add(plan.path);var direction=plan.path.at(plan.path.length()).sub(plan.path.at(0));
+        for(var peer:request.placement().group().peers()){
+            var chord=peer.edges().getLast().exit().sub(peer.edges().getFirst().entry());
+            paths.add(peer.geometry(chord.dot(direction)<0));
+        }
         groupPaths=List.copyOf(paths);
         var group=request.placement().group();var rows=RailPortalSpan.rows(pole);
         var seeds=ports.stream().map(Port::seed).toList();var xs=ports.stream().map(Port::x).toList();
@@ -369,7 +373,7 @@ final class RailStructures {
         if(split)require(ports.size()==1,"逐股拆架需使用单挂点模板");
         int row=Math.max(0,group.row());require(split||row<rows.size(),"模板的伸缩行已改变，请重新选择");
         var stations=new TreeSet<Double>();stations.add(0.0);stations.add(plan.path.length());
-        for(double s=request.span();s<plan.path.length();s+=request.span())stations.add(s);
+        for(double s=request.span();s<=plan.path.length()-2;s+=request.span())stations.add(s);
         // Include starts and ends of shorter station tracks in the common transverse sections.
         for(var p:paths.subList(1,paths.size()))for(double end:new double[]{0,p.length()}){
             var q=p.at(end);double best=Double.POSITIVE_INFINITY,nearest=0;
@@ -378,6 +382,7 @@ final class RailStructures {
             if(station>2&&station<plan.path.length()-2&&stations.stream().noneMatch(s->Math.abs(s-station)<2))stations.add(station);
         }
         for(var candidate:rows)plan.stretchRows.add("Y"+candidate.y()+" Z"+candidate.z()+" · "+candidate.parts().size()+" 格");
+        var lastSplit=new HashMap<Integer,Double>();
         double previous=-2;
         for(double original:stations){
             var edit=group.frames().get(plan.spanStations.size());
@@ -404,6 +409,7 @@ final class RailStructures {
                         contact=seed.x();
                         if(RailPWConfig.isCantilever(seed.state()))contact+=RailPW.ports(seed.state(),RailPW.config(template,seed)).getFirst().contact().x-.5;
                     }
+                    boolean mirrored=template!=pole;
                     if(edit!=null&&edit.width()!=0){
                         var candidates=RailPortalSpan.rows(template);
                         require(row<candidates.size(),"此网架没有可伸缩横杆");
@@ -414,8 +420,30 @@ final class RailStructures {
                     }
                     frameShift=edit==null?0:edit.foot();
                     require(frameShift==0||RailPWConfig.isCantilever(seed.state()),"分股 CEE 挂点固定，请沿轨拖动或改用共架");
-                    frameSockets=Map.of(seed.pos(),new RailPortalSpan.Socket(lane.id(),seed.x()));
-                    placePole(template,new Binding(lane.lateral()-contact+frameShift,lane.height()+request.poleHeight()),station,"group"+lane.id());
+                    var sockets=new HashMap<BlockPos,RailPortalSpan.Socket>();
+                    // Keep a feed wire on its own insulator when a single mast changes sides.
+                    var utilities=template.seeds().stream().filter(s->isPWNode(s.state())||isElectrical(s.state()))
+                        .sorted(Comparator.comparingInt((RailRequest.Seed s)->mirrored?-s.x():s.x())
+                            .thenComparingInt(s->mirrored?-s.z():s.z()).thenComparingInt(RailRequest.Seed::y)).toList();
+                    for(int j=0;j<utilities.size();j++)sockets.put(utilities.get(j).pos(),new RailPortalSpan.Socket(-1,j));
+                    sockets.put(seed.pos(),new RailPortalSpan.Socket(lane.id(),seed.x()));frameSockets=sockets;
+                    double position=station;var binding=new Binding(lane.lateral()-contact+frameShift,lane.height()+request.poleHeight());
+                    if(ports.size()==1&&RailPWConfig.isCantilever(seed.state())&&edit==null){
+                        // At a turnout two independent masts can land on the same native connector.
+                        // Stagger only a conflicting mast and recompute the contact over its own rail.
+                        double last=lastSplit.getOrDefault(lane.id(),-100.0);
+                        var track=paths.get(lane.id());
+                        for(int shift:new int[]{0,2,-2,3,-3,4,-4,5,-5,6,-6}){
+                            double trial=station+shift;
+                            if(trial<0||trial>plan.path.length()||trial<last+1)continue;
+                            var center=track.at(peerStation(track,trial));var base=plan.path.at(trial);
+                            if(Math.abs(center.sub(base).dot(plan.path.frame(trial,0,0,false,0).tangent()))>1)continue;
+                            var candidate=new Binding(lateral(trial,center)-contact,center.y()-base.y()+request.poleHeight());
+                            if(!mastSpace(template,candidate,trial))continue;
+                            position=trial;binding=candidate;break;
+                        }
+                    }
+                    placePole(template,binding,position,"group"+lane.id());lastSplit.put(lane.id(),position);
                     frameShift=0;
                 }
             }else{
@@ -438,6 +466,16 @@ final class RailStructures {
             poleStations.add(station);
         }
         frameSockets=Map.of();
+    }
+    private boolean mastSpace(RailTemplate pole,Binding binding,double station){
+        for(var part:pole.seeds()){
+            var pos=polePos(pole,binding,part,station);
+            for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
+                var state=plan.blocks.get(pos.offset(x,0,z));
+                if(state!=null&&RailPWConfig.isPW(state))return false;
+            }
+        }
+        return true;
     }
     private boolean supported(RailTemplate t,Binding b,double station){
         int bottom=t.seeds().stream().mapToInt(RailRequest.Seed::y).min().orElseThrow();

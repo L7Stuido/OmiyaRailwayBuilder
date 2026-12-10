@@ -367,6 +367,7 @@ public final class RailClient {
         if(trackAxis&&base!=null&&!existing.active())base=base.onTrackAxis();
         if(existing.active()){
             require(savedPole!=null&&!terrainAdaptive,"补网需要独立网架并关闭地形施工");
+            controls=List.of(existing.edges().getFirst().entry(),existing.edges().getLast().exit());
             return new RailRequest(controls,base,savedPole,span[0],poleHeight[0],false,false,0,0,wires,repair,false).placement(new RailPlacement(existing,bridgeOptions(),mastSide,spanGroup));
         }
         require(!separatePoles||savedPole!=null,"需要独立网架模板");
@@ -436,7 +437,12 @@ public final class RailClient {
             }
             routes.add(new RailExistingRoute(edges));
         }
+        primaryFirst(routes);
         return surveyedGroup(draft,routes,selection);
+    }
+    private static void primaryFirst(List<RailExistingRoute> routes){
+        var main=Collections.max(routes,Comparator.comparingDouble(r->r.edges().stream().mapToDouble(e->e.entry().distance(e.exit())).sum()));
+        if(main!=routes.getFirst()){routes.remove(main);routes.addFirst(main);}
     }
     RailPlan designOverhead(CompoundTag draft,String selection){
         var slots=RailProject.routes(draft);var routes=new ArrayList<RailExistingRoute>();
@@ -446,10 +452,11 @@ public final class RailClient {
             routes.add(new RailExistingRoute(edges));
         }
         require(savedPole!=null,"请先保存网架模板");
+        primaryFirst(routes);
         var reader=new RailClient();reader.savedPole=savedPole;reader.load(draft);
         reader.existing=routes.getFirst();reader.terrainAdaptive=false;reader.wires=true;
         reader.spanGroup=new RailSpanGroup(routes.subList(1,routes.size()),false,0);
-        var req=reader.requestFor(List.of(reader.existing.edges().getFirst().entry(),reader.existing.edges().getLast().exit()));
+        var req=reader.requestFor(List.of());
         return new RailPlan(req,null,Minecraft.getInstance().level);
     }
     private RailRequest civilRequest(List<V> controls){
@@ -472,11 +479,11 @@ public final class RailClient {
     public String preview(GizmoList gizmos,int curveType,boolean looped,ChunkedBlockRegion target) {
         previewState.clear();footprint=List.of();previewError="";target.clear();
         try {
-            if(gizmos.size()<2)return null;
+            if(!existing.active()&&gizmos.size()<2)return null;
             loadTemplates();
             require(RailPackets.available(),"铁路模式需要 Create、RailX、OmiyaPlus 和 CEE");
             require(!looped,"首版暂不支持闭合线路");
-            require(alignment.mode[0]!=0||curveType==4||gizmos.size()==2&&curveType==1,"请选择贝塞尔曲线，或用 DDA 绘制两点直线");
+            require(existing.active()||alignment.mode[0]!=0||curveType==4||gizmos.size()==2&&curveType==1,"请选择贝塞尔曲线，或用 DDA 绘制两点直线");
             require(existing.active()||terrainAdaptive||!separatePoles||savedBase!=null&&savedPole!=null,"请分别保存轨基模板和独立网架模板");
             require(!terrainAdaptive||savedBase!=null,"请先保存普通路基模板");
             List<V> controls=new ArrayList<>();

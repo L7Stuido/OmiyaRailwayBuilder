@@ -47,6 +47,19 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
         return new V(Math.round(dx),0,Math.round(dz));
     }
 
+    static void translate(CompoundTag route,V delta){
+        var anchors=RailAnchors.load(route.getCompound("RailAnchors"));
+        require(!anchors.any(),"连接股道随父线定位，请移动父线");
+        var spec=RailMapDocument.decode(route).alignment();
+        double x=spec.shiftX()+delta.x(),z=spec.shiftZ()+delta.z();
+        int dx=(int)Math.round(x),dz=(int)Math.round(z);
+        for(var entry:route.getList("PathPoints",Tag.TAG_COMPOUND)){
+            var point=(CompoundTag)entry;
+            point.putInt("X",point.getInt("X")+dx);point.putInt("Z",point.getInt("Z")+dz);
+        }
+        route.put("RailAlignment",RailAlignmentIO.save(spec.shifted(x-dx,z-dz)));
+    }
+
     /** Mutates a detached lane. Insert selected intermediate nodes in path order before translating. */
     static List<Integer> move(CompoundTag route,List<RailMapPoint> selection,V delta,RailPath path){
         var points=route.getList("PathPoints",Tag.TAG_COMPOUND);
@@ -68,12 +81,12 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
                 require(pos>0&&pos<knots.size(),"请选择线路内部节点");
                 int index=pos+added++;
                 var tag=new CompoundTag();
-                tag.putInt("X",(int)Math.floor(p.baseline.x()));tag.putInt("Y",(int)Math.floor(p.baseline.y()));tag.putInt("Z",(int)Math.floor(p.baseline.z()));
+                tag.putInt("X",(int)Math.floor(p.baseline.x()-spec.shiftX()));tag.putInt("Y",(int)Math.floor(p.baseline.y()));tag.putInt("Z",(int)Math.floor(p.baseline.z()-spec.shiftZ()));
                 points.add(index,tag);indices.replaceAll((key,i)->i>=index?i+1:i);indices.put(p,index);
                 int low=(1<<index)-1;
                 mask=(mask&low)|((mask&~low)<<1)|((mask&(1<<(index-1)))<<1);
             }
-            var edited=spec.mode()==3?spec:RailAlignment.Spec.nodes(0);
+            var edited=spec.mode()==3?spec:RailAlignment.Spec.nodes(0).shifted(spec.shiftX(),spec.shiftZ());
             if(!spec.spans().isEmpty()){
                 var breaks=new TreeSet<>(knots);
                 inserted.forEach(p->breaks.add(p.station));
@@ -85,7 +98,8 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
                     while(source+1<knots.size()-1&&knots.get(source+1)<=from)source++;
                     var shape=spec.spans().get(source);if(shape==null)continue;
                     if(from==knots.get(source)&&to==knots.get(source+1)){spans.put(i,shape);continue;}
-                    V first=penCenter(points.getCompound(i)),last=penCenter(points.getCompound(i+1));
+                    var shift=new V(spec.shiftX(),0,spec.shiftZ());
+                    V first=penCenter(points.getCompound(i)).add(shift),last=penCenter(points.getCompound(i+1)).add(shift);
                     if(route.contains(RailLaneLevel.Y)){
                         first=new V(first.x(),path.at(from).y(),first.z());last=new V(last.x(),path.at(to).y(),last.z());
                     }

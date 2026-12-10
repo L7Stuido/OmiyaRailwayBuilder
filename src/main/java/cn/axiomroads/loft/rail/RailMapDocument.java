@@ -36,6 +36,12 @@ public final class RailMapDocument {
     private java.util.function.BiFunction<CompoundTag,CompoundTag,CompoundTag> reconnect;
     void onGeometryChange(java.util.function.BiFunction<CompoundTag,CompoundTag,CompoundTag> listener){reconnect=listener;}
     public RailMapDocument(CompoundTag settings){this.settings=settings.copy();state=decode(settings);}
+    RailMapDocument forPreviewReturn(){
+        endGesture();
+        var result=new RailMapDocument(settings);result.state=state;
+        result.undo.addAll(undo);result.redo.addAll(redo);
+        return result;
+    }
     public RailPlacement.Bridge bridge(){return RailPlacement.load(settings.getCompound("RailBridgeFine")).bridge();}
     public RailPlacement.Side side(){return RailPlacement.load(settings.getCompound("RailBridgeFine")).side();}
     public void side(RailPlacement.Side value){placement(new RailPlacement(RailExistingRoute.EMPTY,bridge(),value));}

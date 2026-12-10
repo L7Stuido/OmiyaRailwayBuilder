@@ -15,6 +15,7 @@ final class RailAlignmentEditor {
     final List<Double> radii=new ArrayList<>();final List<Leg> legs=new ArrayList<>();final List<Grade> grades=new ArrayList<>();
     boolean quantize=true,autoCant=true,saveRequested,loadRequested;
     private int straightMask;
+    private double shiftX,shiftZ;
     private Map<Integer,cn.axiomroads.loft.core.RailCurveSpan> spans=Map.of();
     private int selectedCache=-1;
     boolean options(int controlCount,float initialGrade) {
@@ -73,10 +74,10 @@ final class RailAlignmentEditor {
     }
     Spec spec(double initialGrade) {
         var gs=new ArrayList<Grade>();if(!grades.isEmpty()){gs.add(new Grade(0,initialGrade,0));gs.addAll(grades);}
-        return new Spec(mode[0],radii,radius[0],transition[0],heading[0],quantize,legs,gs,autoCant,cantRamp[0],straightMask,mode[0]==3?spans:Map.of());
+        return new Spec(mode[0],radii,radius[0],transition[0],heading[0],quantize,legs,gs,autoCant,cantRamp[0],straightMask,mode[0]==3?spans:Map.of(),shiftX,shiftZ);
     }
     void load(Spec s) {
-        spans=s.spans();
+        spans=s.spans();shiftX=s.shiftX();shiftZ=s.shiftZ();
         straightMask=s.straightMask();mode[0]=s.mode();radius[0]=(float)s.radius();transition[0]=(float)s.transition();heading[0]=s.headingStep();quantize=s.quantize();autoCant=s.autoCant();cantRamp[0]=(float)s.cantRamp();
         radii.clear();radii.addAll(s.radii());legs.clear();legs.addAll(s.legs());grades.clear();if(s.grades().size()>1)grades.addAll(s.grades().subList(1,s.grades().size()));selectedCache=-1;
     }

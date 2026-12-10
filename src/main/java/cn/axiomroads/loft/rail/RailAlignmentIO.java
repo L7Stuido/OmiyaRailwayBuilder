@@ -13,6 +13,7 @@ public final class RailAlignmentIO {
     public static CompoundTag save(Spec s) {
         var t=new CompoundTag();t.putInt("Version",RailAlignment.FORMAT);t.putInt("Mode",s.mode());if(s.straightMask()!=0)t.putInt("StraightMask",s.straightMask());t.putDouble("Radius",s.radius());
         t.putDouble("Transition",s.transition());t.putInt("Heading",s.headingStep());t.putBoolean("Quantize",s.quantize());t.putBoolean("AutoCant",s.autoCant());t.putDouble("CantRamp",s.cantRamp());
+        if(s.shiftX()!=0)t.putDouble("ShiftX",s.shiftX());if(s.shiftZ()!=0)t.putDouble("ShiftZ",s.shiftZ());
         if(!s.spans().isEmpty()){
             var shapes=new CompoundTag();
             s.spans().forEach((index,span)->{
@@ -44,7 +45,7 @@ public final class RailAlignmentIO {
             for(int i=7;i<data.length;i+=7)knots.add(new RailCurveSpan.Knot(Double.longBitsToDouble(data[i]),vector(data,i+1),vector(data,i+4)));
             spans.put(Integer.parseInt(key),new RailCurveSpan(vector(data,1),vector(data,4),Double.longBitsToDouble(data[0]),knots));
         }
-        return new Spec(t.getInt("Mode"),rs,t.getDouble("Radius"),t.getDouble("Transition"),t.getInt("Heading"),t.getBoolean("Quantize"),ls,gs,t.getBoolean("AutoCant"),t.getDouble("CantRamp"),t.getInt("StraightMask"),spans);
+        return new Spec(t.getInt("Mode"),rs,t.getDouble("Radius"),t.getDouble("Transition"),t.getInt("Heading"),t.getBoolean("Quantize"),ls,gs,t.getBoolean("AutoCant"),t.getDouble("CantRamp"),t.getInt("StraightMask"),spans,t.getDouble("ShiftX"),t.getDouble("ShiftZ"));
     }
     private static void writeVector(long[] data,int i,V v){
         data[i]=Double.doubleToLongBits(v.x());data[i+1]=Double.doubleToLongBits(v.y());data[i+2]=Double.doubleToLongBits(v.z());

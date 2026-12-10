@@ -8,8 +8,14 @@ import java.util.function.*;
 /** Keep anonymous UI adapters outside a mixin class; callbacks are remapped lambdas. */
 public final class RailMapBridge {
     private RailMapBridge() {}
+    private static java.lang.ref.WeakReference<net.minecraft.client.multiplayer.ClientLevel> previewLevel=new java.lang.ref.WeakReference<>(null);
+    private static RailMapScreen.ReturnView pending;
+    static void remember(RailMapScreen.ReturnView state){
+        previewLevel=new java.lang.ref.WeakReference<>(Minecraft.getInstance().level);pending=state;
+    }
     public static void open(CompoundTag draft,RailClient client,BiConsumer<CompoundTag,Boolean> apply,Runnable refresh,Consumer<CompoundTag> close) {
-        Minecraft.getInstance().setScreen(new RailMapScreen(draft,new RailMapScreen.Host(){
+        var resume=previewLevel.get()==Minecraft.getInstance().level?pending:null;
+        var screen=new RailMapScreen(resume==null?draft:resume.draft(),new RailMapScreen.Host(){
             public CompoundTag continueDraft(CompoundTag draft){return client.continueDraft(draft);}
             public CompoundTag branchDraft(CompoundTag draft,net.minecraft.core.BlockPos pos,int turn,cn.axiomroads.loft.core.RailPath.V forward){return client.branchDraft(draft,pos,turn,forward);}
             public CompoundTag branchDraft(CompoundTag draft,RailAnchors.Anchor anchor,int turn){return client.branchDraft(draft,anchor,turn);}
@@ -35,6 +41,7 @@ public final class RailMapBridge {
             public List<RailPlan.Conflict> conflicts(){return client.mapConflicts();}
             public double[] bounds(){return client.mapBounds();}
             public void closed(CompoundTag draft){close.accept(draft);}
-        }));
+        },resume);
+        Minecraft.getInstance().setScreen(screen);pending=null;
     }
 }

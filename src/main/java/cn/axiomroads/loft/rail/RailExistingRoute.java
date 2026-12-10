@@ -72,10 +72,12 @@ public record RailExistingRoute(List<Edge> edges) {
     private static void append(List<V> points,List<V> normals,V p,V n){
         if(points.isEmpty()||points.getLast().distance(p)>1e-7){points.add(p);normals.add(n);}
     }
-    RailPath geometry(){
+    RailPath geometry(){return geometry(false);}
+    RailPath geometry(boolean reverse){
         require(active(),"请先选择补网区间");
         var points=new ArrayList<V>();var normals=new ArrayList<V>();
         for(var edge:edges)edge.sample(points,normals);
+        if(reverse){Collections.reverse(points);Collections.reverse(normals);}
         return RailPath.sampled(points,normals);
     }
     static TrackBlockEntity node(Level level,BlockPos pos){

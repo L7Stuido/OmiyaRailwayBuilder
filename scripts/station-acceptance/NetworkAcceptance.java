@@ -17,7 +17,12 @@ public class NetworkAcceptance {
  final Minecraft mc=Minecraft.getInstance();int step,delay=80;RailMapScreen screen;RailMapScreen.Host host;
  com.moulberry.axiom.tools.path.PathTool tool;
  CompoundTag originalPole;
- CompoundTag beforeSectionTest;
+ Set<UUID> wiresBefore;
+ de.mrjulsen.wires.graph.WireGraph wireGraph(){
+  return de.mrjulsen.wires.graph.WireGraphManager.get(mc.getSingleplayerServer().overworld(),de.mrjulsen.wires.WiresApi.PAW_CATENARY_WIRES);
+ }
+ CompoundTag beforeSectionTest, beforeAxiom;
+ java.nio.file.Path stationFile(){return java.nio.file.Path.of(System.getenv("RAIL_QA_STATION"));}
  RailAnchors builtEnds;
  void pasteAt(double x,double z)throws Exception{
   var cursor=pt(x,z);screen.mouseMoved(cursor.x(),cursor.z());shortcut(86);
@@ -237,7 +242,41 @@ public class NetworkAcceptance {
  var t=new CompoundTag();tool.writeSettings(t);t.remove("PlayerPosX");t.remove("PlayerPosY");t.remove("PlayerPosZ");
  t.putBoolean("ConnectedLoftRail",true);t.putInt("ConnectedLoftShape",2);t.putInt("CurveType",4);t.putBoolean("RailSeparatePoles",true);t.putBoolean("RailWires",true);t.putBoolean("RailTerrainAdaptive",false);t.putBoolean("RailClearVegetation",false);t.putBoolean("RailRepair",false);t.putFloat("RailSpan",16);t.putInt("RailPoleHeight",0);
  var pts=new ListTag();for(int z:new int[]{20,100}){var p=new CompoundTag();p.putInt("X",524);p.putInt("Y",-59);p.putInt("Z",z);pts.add(p);}t.put("PathPoints",pts);tool.loadSettings(t);open();}
- case 2->{screen();view(529,60,2.35);click("网架");click("从已存轨基提取网架");checkTemplate();clipboard(false);click("保存剪贴板网架");checkTemplate();}
+ case 70->{
+  screen();click("股道");offsetClipboard(true);click("保存单线轨基");click("网架");
+  copyOverhead(RailTemplate.load(NbtIo.readCompressed(java.nio.file.Path.of("offset-base.nbt"),NbtAccounter.unlimitedHeap()).getCompound("Pole")));click("保存剪贴板网架");click("股道");
+  var station=NbtIo.readCompressed(stationFile(),NbtAccounter.unlimitedHeap());loadDraft(station);click("全工程");
+  var civil=host.civilDesign(lane(0));var center=civil.path.at(civil.path.length()/2);
+  mc.options.renderDistance().set(14);mc.getSingleplayerServer().submit(()->mc.getSingleplayerServer().getPlayerList().setViewDistance(14)).join();
+  camera(center.x(),center.y()+28,center.z(),0,45);delay=130;
+ }
+ case 71->{click("新建轨道");click("预览设计网架");if(field("draftOverhead")==null)throw new IllegalStateException("七股预览按钮："+field("message"));
+  check(field("draftOverhead") instanceof RailPlan p&&!p.pwWires.isEmpty(),"seven-track design "+field("message"));click("三维总览");delay=20;}
+ case 72->{shot("35-seven-design");click("返回二维图");click("① 铺所选轨道及轨基");delay=120;}
+ case 73->{
+  check(host.feedback().contains("7 条路径"),"seven civil "+field("message")+" "+host.feedback());
+  var before=field("draftOverhead");click("预览设计网架");
+  check(field("draftOverhead") instanceof RailPlan post&&post!=before&&!post.pwWires.isEmpty(),"post-build design "+field("message"));
+  click("② 勘测实轨网架");delay=25;}
+ case 74->{preview=host.checkedPlan();check(draft().contains("RailExisting")&&preview!=null&&!preview.pwWires.isEmpty(),"seven survey "+field("message")+" "+host.feedback());System.out.println("ACL47 max wire "+preview.pwWires.stream().mapToDouble(w->preview.pwPosition(w.from(),w.port(),false).distanceTo(preview.pwPosition(w.to(),w.toPort(),false))).max().orElseThrow());System.out.println("ACL47 seven survey "+preview.conflictMessage()+" "+preview.conflicts().stream().limit(16).toList()+" "+host.feedback());shot("36-seven-survey");wiresBefore=mc.getSingleplayerServer().submit(()->wireGraph().getEdges().stream().map(e->e.getId()).collect(java.util.stream.Collectors.toSet())).join();click("施工");delay=120;}
+ case 75->{check(!host.feedback().contains("未完成")&&host.feedback().contains("已铺设"),"seven overhead "+host.feedback()+" "+field("message"));
+  var server=mc.getSingleplayerServer();
+  server.submit(()->{
+   var graph=wireGraph();var added=graph.getEdges().stream().filter(e->!wiresBefore.contains(e.getId())).toList();
+   check(added.size()==preview.pwWires.size(),"placed wire count "+added.size());
+   var ids=new HashSet<UUID>();
+   for(var edge:added){ids.add(edge.getNodeAId());ids.add(edge.getNodeBId());check(graph.getCollisionById(edge.getId()).isPresent(),"missing wire collision");}
+   check(ids.size()==preview.pwNodes.size(),"actual connected nodes "+ids.size()+" expected "+preview.pwNodes.size());
+   for(var id:ids){
+    var pos=((de.mrjulsen.wires.graph.data.node.BlockConnectorNodeData)graph.getNode(id).getData()).getPos();
+    check(server.overworld().getBlockEntity(pos) instanceof de.mrjulsen.wires.block.WireConnectorBlockEntity,"missing native connector "+pos);
+   }
+   return true;
+  }).join();
+  System.out.println("ACL47 seven overhead "+host.feedback()+" wires="+preview.pwWires.size());
+  shot("37-seven-built");screen.onClose();if(com.moulberry.axiom.editor.EditorUI.isActive())com.moulberry.axiom.editor.EditorUI.disable();camera(548,-29,-2353,-110,26);delay=40;}
+ case 76->{shot("38-seven-world");System.out.println("ACL38 PASS COMPLETE seven tracks");step=-1;mc.stop();}
+ case 2->{if(System.getenv("RAIL_QA_STATION_ONLY")!=null){step=70;break;}screen();view(529,60,2.35);click("网架");click("从已存轨基提取网架");checkTemplate();clipboard(false);click("保存剪贴板网架");checkTemplate();}
  case 3->{originalPole=disk().getCompound("Pole").copy();shot("01-saved-overhead");click("股道");clipboard(true);click("保存单线轨基");check(RailTemplate.load(disk().getCompound("Base")).seeds().size()==2,"single track template");step=30;}
  case 30->{step=4;shot("02-track-editor");click("平行复制");view(526,60,2.35);click("预览设计网架");check(field("draftOverhead") instanceof RailPlan planned&&!planned.pwWires.isEmpty(),"design wires "+field("message"));click("三维总览");delay=24;}
  case 4->{shot("03-network-preview");click("返回二维图");click("① 铺所选轨道及轨基");delay=100;}
@@ -351,7 +390,26 @@ public class NetworkAcceptance {
   empty.put("PathPoints",new ListTag());loadDraft(empty);click("股道");view(594,91,2.1);
   click("新建轨道");left(580.5,24.5);left(604.5,144.5);
   click("新建轨道");left(572.5,24.5);left(596.5,144.5);
-  click("编辑 1 股");view(594,91,2.1);left(604.5,144.5);screen.keyPressed(261,0,0);
+  click("编辑 1 股");view(594,91,2.1);
+  shortcut(65);var selected=(Set<?>)field("selection");
+  check(selected.size()>2,"Ctrl+A missed automatic nodes");
+  var initial=host.path(lane(0));var grip=initial.at(initial.trackStations().get(1));
+  var cursor=pt(grip.x(),grip.z());var aim=pt(grip.x()-2.4,grip.z());
+  screen.keyPressed(87,0,0);screen.keyReleased(87,0,0);screen.keyPressed(340,0,1);
+  screen.mouseClicked(cursor.x(),cursor.z(),1);screen.mouseDragged(aim.x(),aim.z(),1,aim.x()-cursor.x(),aim.z()-cursor.z());
+  screen.mouseMoved(aim.x(),aim.z());step=65;break;
+ }
+ case 65->{
+  var path=host.path(lane(0));var grip=path.at(path.trackStations().get(1));var aim=pt(grip.x()-2.4,grip.z());
+  shot("33-spacing-guide");screen.mouseReleased(aim.x(),aim.z(),1);screen.keyReleased(340,0,0);
+  var moved=host.path(lane(0));var target=host.path(lane(1));
+  var d=moved.at(0).sub(target.at(0));var t=target.frame(0,0,0,false,0).tangent();
+  double spacing=Math.abs(d.x()*t.z()-d.z()*t.x());
+  check(Math.abs(spacing-5)<1e-5&&Math.abs(moved.length()-path.length())<1e-5&&lane(0).getList("PathPoints",10).size()==2,"rigid spacing "+spacing+" "+field("message"));
+  check(((Set<?>)field("selection")).size()>2,"lost full selection after move");
+  System.out.println("ACL47 rigid spacing "+spacing+" points=2, length="+moved.length());shortcut(90);
+  screen.keyPressed(87,0,0);screen.keyReleased(87,0,0);if(!((Set<?>)field("selection")).isEmpty())screen.keyPressed(256,0,0);
+  step=61;left(604.5,144.5);screen.keyPressed(261,0,0);
   var cropped=host.path(lane(0));var tip=cropped.at(cropped.length());
   check(Math.hypot(tip.x()-598.5,tip.z()-114.5)<.001,"automatic node becomes endpoint "+tip+" "+field("message"));
   shortcut(90);check(point(0,1).getZ()==144,"undo trim");shortcut(89);view(594,91,2.1);
@@ -405,9 +463,11 @@ public class NetworkAcceptance {
  check(stable.equals(lane(0).getList("PathPoints",10))&&(int)field("invalidLane")>=0,"invalid edit rollback "+field("message"));
  click("全工程");step=33;}
  case 33->{step=15;shot("16-rebound-project");shot("08-bezier-link");click("三维总览");delay=20;}
- case 15->{shot("09-3d-tracks");click("在 Axiom 中查看");delay=40;}
- case 16->{check(com.moulberry.axiom.editor.EditorUI.isActive(),"Axiom viewport");shot("10-axiom-network");open();delay=20;}
- case 17->{screen();click("① 铺所选轨道及轨基");delay=120;}
+ case 15->{beforeAxiom=draft();shot("09-3d-tracks");click("在 Axiom 中查看");delay=40;}
+ case 16->{check(com.moulberry.axiom.editor.EditorUI.isActive(),"Axiom viewport");shot("10-axiom-network");var old=beforeAxiom.copy();old.remove("RailProject");old.put("PathPoints",new ListTag());tool.loadSettings(old);open();delay=20;}
+ case 17->{screen();var restored=draft();
+  for(var key:beforeAxiom.getAllKeys())if(!Objects.equals(beforeAxiom.get(key),restored.get(key)))System.out.println("ACL47 restore diff "+key+" before "+beforeAxiom.get(key)+" after "+restored.get(key));
+  check(restored.equals(beforeAxiom),"Axiom return lost draft");shortcut(90);check(!draft().equals(beforeAxiom),"Axiom return lost undo");shortcut(89);check(draft().equals(beforeAxiom),"Axiom return redo");click("① 铺所选轨道及轨基");delay=120;}
  case 18->{check(host.feedback().contains("4 条路径"),"turnout batch "+host.feedback()+" "+field("message"));int total=0;
  for(int x=570;x<=594;x++)for(int z=16;z<=182;z++)for(int y=-61;y<0;y++){if(mc.level.getBlockEntity(new BlockPos(x,y,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==3)total++;}
  check(total==3,"native three-way junctions "+total);
@@ -460,7 +520,7 @@ public class NetworkAcceptance {
  check(preview.pwNodes.keySet().stream().allMatch(at->mc.level.getBlockEntity(at)!=null),"missing placed nodes");screen.onClose();
  if(com.moulberry.axiom.editor.EditorUI.isActive())com.moulberry.axiom.editor.EditorUI.disable();
  camera(573,-27,186,-30,35);delay=32;}
- case 25->{shot("15-built-curve");System.out.println("ACL38 PASS COMPLETE tracks="+tracked.size()+" curveNodes="+preview.pwNodes.size()+" curveWires="+preview.pwWires.size()+" turnouts=3");step=-1;mc.stop();}
+ case 25->{shot("15-built-curve");if(System.getenv("RAIL_QA_STATION")!=null){open();step=70;break;}System.out.println("ACL38 PASS COMPLETE tracks="+tracked.size()+" curveNodes="+preview.pwNodes.size()+" curveWires="+preview.pwWires.size()+" turnouts=3");step=-1;mc.stop();}
 
  }
  }catch(Throwable t){System.out.println("ACL38 FAIL "+step+" "+t);t.printStackTrace();step=-1;mc.stop();}

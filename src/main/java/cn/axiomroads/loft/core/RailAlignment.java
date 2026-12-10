@@ -20,12 +20,18 @@ public final class RailAlignment {
         public Grade {finite(station,perMille,verticalLength);require(station>=0&&station<=4000&&Math.abs(perMille)<=70&&verticalLength>=0&&verticalLength<=1000,"坡段里程／坡度／竖曲线长度无效");}
     }
     public record Spec(int mode,List<Double> radii,double radius,double transition,int headingStep,
-                       boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp,int straightMask,Map<Integer,RailCurveSpan> spans) {
+                       boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp,int straightMask,Map<Integer,RailCurveSpan> spans,double shiftX,double shiftZ) {
+        public Spec(int mode,List<Double> radii,double radius,double transition,int headingStep,boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp,int straightMask,Map<Integer,RailCurveSpan> spans){
+            this(mode,radii,radius,transition,headingStep,quantize,legs,grades,autoCant,cantRamp,straightMask,spans,0,0);
+        }
+        public Spec shifted(double x,double z){
+            return new Spec(mode,radii,radius,transition,headingStep,quantize,legs,grades,autoCant,cantRamp,straightMask,spans,x,z);
+        }
         public Spec(int mode,List<Double> radii,double radius,double transition,int headingStep,boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp,int straightMask){
             this(mode,radii,radius,transition,headingStep,quantize,legs,grades,autoCant,cantRamp,straightMask,Map.of());
         }
         public Spec withSpans(Map<Integer,RailCurveSpan> shapes){
-            return new Spec(mode,radii,radius,transition,headingStep,quantize,legs,grades,autoCant,cantRamp,straightMask,shapes);
+            return new Spec(mode,radii,radius,transition,headingStep,quantize,legs,grades,autoCant,cantRamp,straightMask,shapes,shiftX,shiftZ);
         }
         public Spec(int mode,List<Double> radii,double radius,double transition,int headingStep,boolean quantize,List<Leg> legs,List<Grade> grades,boolean autoCant,double cantRamp){
             this(mode,radii,radius,transition,headingStep,quantize,legs,grades,autoCant,cantRamp,0);
@@ -34,7 +40,7 @@ public final class RailAlignment {
         public boolean straight(int segment){return segment>=0&&(straightMask&(1<<segment))!=0;}
         public static final Spec LEGACY=new Spec(0,List.of(),300,0,0,true,List.of(),List.of(),false,24);
         public Spec {
-            radii=List.copyOf(radii);legs=List.copyOf(legs);grades=List.copyOf(grades);spans=Map.copyOf(spans);
+            radii=List.copyOf(radii);legs=List.copyOf(legs);grades=List.copyOf(grades);spans=Map.copyOf(spans);require(Math.abs(shiftX)<=.5&&Math.abs(shiftZ)<=.5,"股道微移超出格内范围");
             require(spans.keySet().stream().allMatch(i->i>=0&&i<15)&&spans.values().stream().mapToDouble(RailCurveSpan::length).sum()<=4000.02,"区段数据超限");
             require(mode>=0&&mode<=3&&straightMask>=0&&straightMask<32768,"未知定线模式");RailAlignment.radius(radius);finite(transition,cantRamp);
             require(radii.size()<=14&&legs.size()<=64&&grades.size()<=32,"定线参数数量超限");

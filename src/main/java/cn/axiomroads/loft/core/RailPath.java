@@ -45,6 +45,12 @@ public final class RailPath {
         this(controls,overrideGrade,grade,spec,initialHeading,null,null);
     }
     public RailPath(List<V> controls, boolean overrideGrade,double grade,RailAlignment.Spec spec,Double initialHeading,V entry,V exit){
+        if(spec.shiftX()!=0||spec.shiftZ()!=0){
+            var shifted=new ArrayList<>(controls);
+            var translation=new V(spec.shiftX(),0,spec.shiftZ());
+            for(int i=entry!=null||initialHeading!=null?1:0;i<controls.size()-(exit==null?0:1);i++)shifted.set(i,controls.get(i).add(translation));
+            controls=shifted;
+        }
         nativeNormals=null;autoCant=spec.autoCant();cantRamp=spec.cantRamp();
         if(spec.mode()==1||spec.mode()==2) {
             alignment=new RailAlignment(controls,spec,grade,initialHeading);points=null;stations=null;cantBreaks=new double[0];return;

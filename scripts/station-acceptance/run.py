@@ -3,7 +3,7 @@ from pathlib import Path
 import nbtlib as n
 sources=Path(__file__).resolve().parent
 project=sources.parent.parent
-version=sys.argv[1] if len(sys.argv)>1 else '46'
+version=sys.argv[1] if len(sys.argv)>1 else '47'
 qa='NetworkAcceptance' if int(version)>=39 else 'StationAcceptance'
 here=project/('build/alpha'+version+'-qa')
 here.mkdir(parents=True,exist_ok=True)
@@ -120,7 +120,7 @@ if (here/(qa+'.java')).exists():
   for f in (sources/'verification').rglob('*.class'):z.write(f,f.relative_to(sources).as_posix())
 command=['-Dacl.qa.offsetBase='+str(bool(custom)).lower(),'-Dacl.qa.version='+version,'-Xmx8G','-XX:ActiveProcessorCount=6']+args(v['arguments']['jvm'])+[v['mainClass']]+args(v['arguments']['game'])+['--quickPlaySingleplayer',world_name,'--width','1440','--height','960']
 (run/'launch.args').write_text('\n'.join('"'+s.replace('\\','/')+'"' for s in command),encoding='utf8')
-logfile=here/('full-client-'+qa+('-3d' if os.environ.get('ACL_PURE_3D') else '')+'-'+version+'.log')
+logfile=here/('full-client-'+qa+('-station' if os.environ.get('RAIL_QA_STATION_ONLY') else '')+('-3d' if os.environ.get('ACL_PURE_3D') else '')+'-'+version+'.log')
 with logfile.open('wb') as log:
  proc=subprocess.Popen([str(j/'javaw.exe'),'@launch.args'],cwd=run,stdout=log,stderr=subprocess.STDOUT)
  print('Independent Minecraft client PID',proc.pid,'at',run,flush=True)
