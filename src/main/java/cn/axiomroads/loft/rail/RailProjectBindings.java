@@ -8,6 +8,45 @@ import static cn.axiomroads.loft.core.RailPath.require;
 
 /** Rebind descendants in dependency order on a detached project. Publish only after validation. */
 final class RailProjectBindings {
+    /** Refresh saved adjacency against the named parent only. Keep the selected order for surveys and receipts. */
+    static Map<Integer,RailRequest> resolve(CompoundTag project,Map<Integer,RailRequest> selected){
+        var resolved=new LinkedHashMap<>(selected);
+        var designs=new HashMap<Integer,Map<BlockPos,RailAnchors.Anchor>>();
+        var starts=project.getCompound("Parents");var ends=project.getCompound("EndParents");
+        var pending=new LinkedHashSet<>(selected.keySet());
+        while(!pending.isEmpty()){
+            int count=pending.size();
+            for(var it=pending.iterator();it.hasNext();){
+                int id=it.next();String key=Integer.toString(id);
+                if(depends(starts,key,pending)||depends(ends,key,pending))continue;
+                var request=selected.get(id);
+                var anchors=request.anchors();
+                var start=anchors.start();var end=anchors.end();
+                for(boolean first:List.of(true,false)){
+                    var links=first?starts:ends;
+                    var saved=first?start:end;
+                    if(saved==null||anchors.seam()!=null&&first)continue;
+                    boolean legacy=!first&&!links.contains(key)&&starts.contains(key);
+                    if(legacy)links=starts;
+                    if(!links.contains(key,Tag.TAG_INT))continue;
+                    int parent=links.getInt(key);
+                    if(!selected.containsKey(parent))continue;
+                    var nodes=designs.computeIfAbsent(parent,k->new RailPlan(resolved.get(k)).designNodes());
+                    var candidate=nodes.get(saved.pos());
+                    if(candidate!=null)candidate=candidate.facing(saved.tangent());
+                    if(candidate==null||!candidate.sameFrame(saved)||saved.junction()&&!candidate.junction()){
+                        if(legacy)continue;
+                        throw new IllegalArgumentException("第 "+(id+1)+" 股所接的第 "+(parent+1)+" 股节点已改变，请重新选择（"+saved.pos().toShortString()+"）");
+                    }
+                    if(first)start=candidate;else end=candidate;
+                }
+                resolved.put(id,request.anchored(new RailAnchors(start,end,anchors.seam())));it.remove();
+            }
+            require(count!=pending.size(),"股道连接包含循环");
+        }
+        return resolved;
+    }
+
     static CompoundTag update(CompoundTag before,CompoundTag after,Function<CompoundTag,RailPlan> design,IntConsumer highlight){
         return update(before,after,Set.of(RailProject.active(after)),design,highlight);
     }
@@ -59,7 +98,8 @@ final class RailProjectBindings {
                         var updated=newPlans.get(parent);
                         var candidates=updated.designNodes();
                         var unchanged=candidates.get(anchor.pos());
-                        boolean sameCenter=unchanged!=null&&unchanged.junction()==anchor.junction()&&unchanged.center().distance(anchor.center())<1e-6;
+                        boolean sameCenter=unchanged!=null&&(!anchor.junction()||unchanged.junction())
+                            &&unchanged.center().distance(anchor.center())<1e-6;
                         String field=first?"StartFractions":"EndFractions";
                         var fractions=project.getCompound(field);
                         RailAnchors.Anchor replacement;

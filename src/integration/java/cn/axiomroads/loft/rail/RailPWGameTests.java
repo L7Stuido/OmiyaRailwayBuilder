@@ -499,6 +499,47 @@ public class RailPWGameTests {
         }
         return new RailTemplate("PW module",seeds,24,1,List.of(),Map.of(new BlockPos(3,8,0),data));
     }
+    @GameTest(template="empty",timeoutTicks=220,batch="joinedOverhead48")
+    public static void joinedRoutesWireOnceAndMoveOneMast(GameTestHelper h){
+        var main=RailAlignmentGameTests.request(h,208,RailAlignmentGameTests.spec(0,List.of(RailAlignmentGameTests.straight(64)),List.of()),1);
+        var track=new RailPlan(main);
+        var player=RailTemplateGameTests.prepare(h,track,"ACL_Mast48");
+        var chunks=RailAlignmentGameTests.pin(h,track,new HashSet<>());
+        RailAlignmentGameTests.act(player,0,main);
+        h.runAfterDelay(26,()->{
+            var level=h.getLevel();
+            var first=track.curves.getFirst();var last=track.curves.getLast();
+            var left=RailExistingRoute.between(level,first.bePositions.getFirst(),first.bePositions.getSecond());
+            var right=RailExistingRoute.between(level,last.bePositions.getSecond(),first.bePositions.getSecond());
+            var routes=new ArrayList<>(List.of(left,right));
+            RailExistingRoute.joinContinuations(routes,pos->true);
+            h.assertTrue(routes.size()==2,"joined across an unselected turnout");
+            RailExistingRoute.joinContinuations(routes,pos->RailExistingRoute.node(level,pos).getConnections().size()!=2);
+            h.assertTrue(routes.size()==1,"reverse-drawn continuation left two wire runs");
+            var route=routes.getFirst();route.verify(level);
+            var group=new RailSpanGroup(List.of(),false,0);
+            var req=new RailRequest(main.controls(),main.base(),module(false,1),16,0,false,false,0,0,true)
+                .placement(new RailPlacement(route,RailPlacement.Bridge.OFF,RailPlacement.Side.TEMPLATE,group));
+            var before=new RailPlan(req);before.validatePlacement();
+            h.assertTrue(before.pwNodes.size()==5&&before.pwWires.size()==4,"expected one mast per station across the joint");
+            var mast=before.masts.stream().filter(m->m.section()==2).findFirst().orElseThrow();
+            var edit=new RailSpanGroup.Frame(false,0,0,3,true);
+            group=new RailSpanGroup(List.of(),false,0,Map.of(RailSpanGroup.mastKey(2,mast.lane()),edit),0);
+            h.assertTrue(group.equals(RailSpanGroup.load(group.save())),"mast adjustment lost in saved project");
+            var moved=req.placement(new RailPlacement(route,RailPlacement.Bridge.OFF,RailPlacement.Side.TEMPLATE,group));
+            var plan=new RailPlan(moved);plan.validatePlacement();
+            var target=plan.masts.stream().filter(m->m.section()==2).findFirst().orElseThrow();
+            h.assertTrue(Math.abs(target.station()-mast.station()-3)<1e-5&&Math.abs(target.foot().x()-mast.foot().x())>1,"mast did not move along and change sides");
+            h.assertTrue(plan.masts.stream().filter(m->m.section()!=2).allMatch(before.masts::contains),"neighbouring mast moved");
+            h.assertTrue(plan.pwNodes.size()==5&&plan.pwWires.size()==4,"wire run broken at flipped mast");
+            RailAlignmentGameTests.pin(h,plan,chunks);RailAlignmentGameTests.act(player,0,moved);
+            h.runAfterDelay(26,()->{
+                RailPW.check(level,RailServer.historyAction(player,1,level.dimension().location()).plan());
+                route.verify(level);RailAlignmentGameTests.act(player,1,null);route.verify(level);
+                RailAlignmentGameTests.unpin(h,chunks);h.succeed();
+            });
+        });
+    }
     static RailRequest request(GameTestHelper h,boolean separate,boolean all,int subs) {
         var pole=module(all,subs);var seeds=new ArrayList<RailRequest.Seed>();
         var seed=pole.seeds().getFirst();var point=RailPW.ports(seed.state(),RailPW.config(pole,seed)).getFirst().contact();

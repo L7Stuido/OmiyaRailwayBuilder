@@ -41,7 +41,7 @@ public final class RailPackets {
         @Override public Type<Reply> type(){return TYPE;}
     }
     public static void register(RegisterPayloadHandlersEvent e) {
-        var registrar=e.registrar("rail-alpha-47").optional();
+        var registrar=e.registrar("rail-alpha-48").optional();
         RailMapPackets.register(registrar);
         RailTerrainPackets.register(registrar);
         registrar.playToServer(Batch.TYPE,Batch.CODEC,(p,context)->{

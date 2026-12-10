@@ -24,21 +24,30 @@ final class RailBatch {
             var plan=new RailPlan(r);plan.validatePlacement();remaining.put(plan,r);
             plannedBlocks+=plan.blocks.size();require(plannedBlocks<=RailPlan.BLOCK_LIMIT,"多路径工程方块规模超限");
         }
-        var available=new HashMap<BlockPos,RailAnchors.Anchor>();
+        var available=new HashMap<BlockPos,List<RailAnchors.Anchor>>();
 
         while(!remaining.isEmpty()){
-            var p=remaining.keySet().stream().filter(plan->java.util.stream.Stream.of(plan.anchors().start(),plan.anchors().end()).filter(Objects::nonNull).allMatch(a->available.containsKey(a.pos())))
-                .findFirst().orElseThrow(()->new IllegalArgumentException("未找到支线所接的草稿节点，请一同选择主线；主线改线后请重新选择分岔点"));
+            RailPlan p=null;
+            RailAnchors.Anchor unresolved=null;
+            for(var plan:remaining.keySet()){
+                boolean ready=true;
+                for(var anchor:new RailAnchors.Anchor[]{plan.anchors().start(),plan.anchors().end()}){
+                    if(anchor==null)continue;
+                    var candidates=available.get(anchor.pos());
+                    if(candidates!=null&&candidates.stream().anyMatch(parent->parent.matches(anchor)))continue;
+                    if(unresolved==null||candidates!=null)unresolved=anchor;
+                    ready=false;
+                }
+                if(ready){p=plan;break;}
+            }
+            if(p==null){
+                String cause=available.containsKey(unresolved.pos())?"主线接点的方向或连接已改变，请重新选择":"未找到支线所接的节点，请一同选择父股";
+                throw new IllegalArgumentException(cause+"（"+unresolved.pos().toShortString()+"）");
+            }
             var request=remaining.remove(p);
             var attachments=java.util.stream.Stream.of(p.anchors().start(),p.anchors().end()).filter(Objects::nonNull).toList();
             var joints=new HashSet<BlockPos>();
             for(var anchor:attachments){
-                var parent=available.get(anchor.pos()).facing(anchor.tangent());
-                require(parent.pos().equals(anchor.pos())&&parent.state().equals(anchor.state())&&parent.center().distance(anchor.center())<1e-6
-                    &&parent.tangent().distance(anchor.tangent())<1e-6&&parent.normal().distance(anchor.normal())<1e-6
-                    &&Objects.equals(parent.incoming(),anchor.incoming())&&Objects.equals(parent.through(),anchor.through()),
-                    "连接的主线节点已改变，请重新选择："+anchor.pos().toShortString());
-
                 joints.add(anchor.pos());combined.batchJunctions.add(anchor.pos());
             }
             if(!attachments.isEmpty()){
@@ -63,7 +72,7 @@ final class RailBatch {
                 }
 
             }
-            p.designNodes().forEach(available::putIfAbsent);
+            p.designNodes().forEach((pos,anchor)->available.computeIfAbsent(pos,k->new ArrayList<>()).add(anchor));
             var footprint=new HashSet<>(p.blocks.keySet());footprint.addAll(p.strutFootprint);footprint.addAll(p.fakeTracks);
             for(var pos:footprint)if(!occupied.add(pos)&&attachments.isEmpty()&&!sharedBed(combined,p,pos))throw new IllegalArgumentException("独立路径占地相交："+pos.toShortString()+"；请从主线草稿节点绘制支线");
             require(occupied.size()<=RailPlan.BLOCK_LIMIT,"多路径工程总占地超限");

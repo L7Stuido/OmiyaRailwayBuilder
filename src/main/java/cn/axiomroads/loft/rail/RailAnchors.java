@@ -22,6 +22,14 @@ public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSe
         Anchor facing(V direction){
             return junction()&&tangent.dot(direction)<0?new Anchor(pos,state,center,tangent.mul(-1),normal,through,incoming):this;
         }
+        boolean sameFrame(Anchor other){
+            return pos.equals(other.pos)&&state.equals(other.state)&&center.distance(other.center)<1e-6
+                &&tangent.distance(other.tangent)<1e-6&&normal.distance(other.normal)<1e-6;
+        }
+        boolean matches(Anchor saved){
+            var oriented=facing(saved.tangent);
+            return oriented.sameFrame(saved)&&Objects.equals(oriented.incoming,saved.incoming)&&Objects.equals(oriented.through,saved.through);
+        }
         public Anchor {
             require(pos!=null&&state!=null&&center.finite()&&tangent.finite()&&normal.finite(),"既有轨道约束参数无效");
             require(Math.abs(tangent.length()-1)<1e-6&&Math.abs(normal.length()-1)<1e-6&&Math.abs(tangent.dot(normal))<1e-6,"既有轨道方向／法线无效");

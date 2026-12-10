@@ -36,7 +36,8 @@ public final class RailMapScreen extends Screen {
         default CompoundTag groupOverhead(CompoundTag draft,String ids){throw new IllegalStateException("未连接施工工具");}
         default RailMapAxis axis(CompoundTag tag){return RailMapAxis.ZERO;}
         default RailPlan civilDesign(CompoundTag tag){throw new IllegalStateException("请选择单线轨基");}
-        default RailPlan designOverhead(CompoundTag draft,String ids){throw new IllegalStateException("缺少网架");}
+        default CompoundTag designOverheadDraft(CompoundTag draft,String ids){throw new IllegalStateException("缺少网架");}
+        default RailPlan previewOverhead(CompoundTag draft){throw new IllegalStateException("缺少网架");}
         default String saveTemplate(String slot,boolean fromBase){throw new IllegalStateException("模板不可用");}
         default void axiomScene(RailMapScene scene){}
         void refresh(); void build(); void undo(); void redo();
@@ -156,6 +157,7 @@ public final class RailMapScreen extends Screen {
         var p=doc.state().points();if(!p.isEmpty()){firstY=p.getFirst().y();selected=p.size()>2?Math.clamp(initial.getInt("RailSelectedBend"),1,p.size()-2):0;}
         double x=p.isEmpty()?mc.player.getX():p.getFirst().x(),z=p.isEmpty()?mc.player.getZ():p.getFirst().z();view=new View(x,z,1);drawing=p.isEmpty()||branchDrawing();
         if(resume!=null){view=resume.view();tab=resume.tab();selected=resume.selected();drawing=resume.drawing();snapLanes=resume.snapping();selection.addAll(resume.selection());}
+        restoreOverhead(draft);
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override public void renderBackground(GuiGraphics g,int x,int y,float partial){} // No world blur or panorama.
@@ -364,8 +366,14 @@ public final class RailMapScreen extends Screen {
         baseK=Math.floorMod(next.getCompound(RailProject.KEY).getInt("BaseK"),256);
         selected=doc.state().points().isEmpty()?-1:0;
         drawing=selected<0||branchDrawing();applied=-1;
+        restoreOverhead(next);
         if(selected>=0){firstY=doc.state().points().getFirst().y();fit();}
         rebuild();
+    }
+    private void restoreOverhead(CompoundTag draft){
+        if(!draft.contains("RailExisting")||!draft.contains("RailSpanGroup"))return;
+        try{draftOverhead=host.previewOverhead(draft);overheadRevision=doc.revision();}
+        catch(IllegalArgumentException ex){message=ex.getMessage();}
     }
     private String batchIds="1,2";
     private int pickTurn;
@@ -435,7 +443,7 @@ public final class RailMapScreen extends Screen {
         updateGeometry(true);
         var lines=new TreeMap<>(inactiveLines);
         if(!polyline.isEmpty())lines.put(doc.activeId(),polyline);
-        var plan=overheadRevision==doc.revision()?draftOverhead:applied==doc.revision()&&settings().contains("RailExisting")?host.checkedPlan():null;
+        var plan=settings().contains("RailExisting")?overheadPlan():null;
         if(lines.isEmpty()&&plan==null)throw new IllegalArgumentException("请先绘制一条线路");
         inspect(plan);projectScene=new RailMapScene(lines,plan,spanIndex);
         scene=true;rebuild();
@@ -473,8 +481,19 @@ public final class RailMapScreen extends Screen {
         openScene();
     }
     private int frameIndex;
+    private RailPlan.Mast pickedMast;
+    private RailPlan overheadPlan(){
+        return applied==doc.revision()?host.checkedPlan():overheadRevision==doc.revision()?draftOverhead:null;
+    }
+    private RailSpanGroup.Frame mastEdit(RailSpanGroup group,RailPlan.Mast mast){
+        var section=group.frames().getOrDefault(mast.section(),new RailSpanGroup.Frame(group.split(),0));
+        var edit=group.frames().get(RailSpanGroup.mastKey(mast.section(),mast.lane()));
+        if(edit!=null)return edit;
+        var plan=overheadPlan();
+        return mast.lane()<0?section:section.move(0,(int)Math.round(mast.station()-plan.sectionStations.get(mast.section())));
+    }
     private void spanOptions(RailSpanGroup group,int top){
-        var plan=host.checkedPlan();if(plan==null||plan.spanStations.isEmpty())return;
+        var plan=overheadPlan();if(plan==null||plan.spanStations.isEmpty())return;
         frameIndex=Math.clamp(frameIndex,0,plan.spanStations.size()-1);
         int index=frameIndex;
         var current=group.frames().getOrDefault(index,new RailSpanGroup.Frame(group.split(),0));
@@ -496,11 +515,20 @@ public final class RailMapScreen extends Screen {
         button("恢复此架自动柱位",8,top+110,panel-16,()->setFrame(group,index,null));
     }
     private void setFrame(RailSpanGroup group,int index,RailSpanGroup.Frame frame){
-        var edits=new HashMap<>(group.frames());if(frame==null)edits.remove(index);else edits.put(index,frame);
+        var edits=new HashMap<>(group.frames());
+        if(frame==null){
+            edits.remove(index);
+            for(int lane=0;lane<RailBatch.LIMIT;lane++)edits.remove(RailSpanGroup.mastKey(index,lane));
+        }else edits.put(index,frame);
         setGroup(new RailSpanGroup(group.peers(),group.split(),group.row(),edits,0));
     }
     private void setGroup(RailSpanGroup group){
-        var previous=settings();var draft=previous.copy();draft.put("RailSpanGroup",group.save());doc.beginGesture();doc.switchRoute(draft);
+        var previous=settings();var draft=previous.copy();draft.put("RailSpanGroup",group.save());
+        if(applied!=doc.revision()&&overheadRevision==doc.revision()&&draftOverhead!=null){
+            var preview=host.previewOverhead(draft);preview.validatePlacement();
+            doc.switchRoute(draft);draftOverhead=preview;overheadRevision=doc.revision();projectScene=null;rebuild();return;
+        }
+        doc.beginGesture();doc.switchRoute(draft);
         if(!apply(true)||host.checkedPlan()==null||host.checkedPlan().hasConflicts()){
             String reason=host.feedback();doc.cancelGesture();apply(true);message=reason;
         }else doc.endGesture();
@@ -514,7 +542,7 @@ public final class RailMapScreen extends Screen {
         int start=b.enabled()?270:118;
         if(settings().contains("RailExisting")){
             button("三维预览",8,start,panel-16,()->{
-                if(!apply(true)||host.checkedPlan()==null)throw new IllegalArgumentException("请先完成网架勘测");
+                if(overheadPlan()==null&&(!apply(true)||host.checkedPlan()==null))throw new IllegalArgumentException("请先完成网架勘测");
                 openScene();
             });start+=24;
         }
@@ -568,6 +596,14 @@ public final class RailMapScreen extends Screen {
     }
     private void openMenu(double x,double y){
         closeMenu();
+        var mast=mastAt(x,y);
+        if(mast!=null){
+            int left=Math.clamp((int)x,mapX,mapX+mapW-110),top=Math.clamp((int)y,mapY,mapY+mapH-20);
+            contextButtons.add(button("切换立柱方向",left,top,110,()->{
+                closeMenu();frameIndex=mast.section();var group=RailSpanGroup.load(settings().getCompound("RailSpanGroup"));
+                setFrame(group,RailSpanGroup.mastKey(frameIndex,mast.lane()),mastEdit(group,mast).turn());
+            }));return;
+        }
         if(selection.size()==2){
             int left=Math.clamp((int)x,mapX,mapX+mapW-110),top=Math.clamp((int)y,mapY,mapY+mapH-20);
             var pair=List.copyOf(selection);
@@ -586,6 +622,8 @@ public final class RailMapScreen extends Screen {
                     if(extendA){first=extendReceivingEnd(next,a);extended.add(a.lane());}
                     if(extendB){second=extendReceivingEnd(next,b);extended.add(b.lane());}
                     RailProjectBindings.update(project,next,extended,host::civilDesign,id->invalidLane=id);
+                    first=refreshedPick(next,first);
+                    second=refreshedPick(next,second);
                     project=next;
                 }
                 connection(project,first,second,second.anchor().center());
@@ -743,7 +781,11 @@ public final class RailMapScreen extends Screen {
         }
         button("① 铺所选轨道及轨基",8,y,panel-16,()->host.buildCivil(settings(),selectedIds()));
         button("② 勘测实轨网架",8,y+23,panel-16,()->{var next=host.groupOverhead(settings(),selectedIds());tab=4;sidebarScroll=0;keepView(next);apply(true);rebuild();});
-        button("预览设计网架",8,y+46,panel-16,()->{draftOverhead=host.designOverhead(settings(),selectedIds());overheadRevision=doc.revision();message="设计网架已显示，可打开三维总览";fit();});
+        button("预览设计网架",8,y+46,panel-16,()->{
+            var draft=host.designOverheadDraft(settings(),selectedIds());var preview=host.previewOverhead(draft);
+            keepView(draft);draftOverhead=preview;overheadRevision=doc.revision();
+            tab=4;sidebarScroll=0;message="Shift 右拖柱位 · 右键切换方向";rebuild();fit();
+        });
         var draft=settings();var skipped=Arrays.stream(draft.getCompound(RailProject.KEY).getIntArray("Skipped")).boxed().collect(java.util.stream.Collectors.toCollection(TreeSet::new));
         y+=73;
         for(var entry:RailProject.routes(draft).entrySet()){
@@ -861,8 +903,8 @@ public final class RailMapScreen extends Screen {
             var at=handle.position();
             var p=screen(at.x(),at.z());g.renderOutline((int)p.x()-3,(int)p.z()-3,7,7,RailMapScene.color(entry.getKey()));
         }
-        if(dragFrame>=0&&host.checkedPlan()!=null){
-            var origin=host.checkedPlan().spanStations.get(dragFrame);var from=screen(origin.x(),origin.z());
+        if(dragFrame>=0&&pickedMast!=null){
+            var origin=pickedMast.foot();var from=screen(origin.x(),origin.z());
             double dx=mouseX-rightX,dy=mouseY-rightY;line(g,from.x(),from.z(),from.x()+dx,from.z()+dy,0xffffcf74,2);
             g.renderOutline((int)(from.x()+dx)-6,(int)(from.z()+dy)-6,13,13,0xffffcf74);
         }
@@ -893,8 +935,7 @@ public final class RailMapScreen extends Screen {
         }
         var controls=visibleControls();for(int i=0;i<controls.size();i++){var p=screen(controls.get(i).x(),controls.get(i).z());if(i>0){var q=screen(controls.get(i-1).x(),controls.get(i-1).z());line(g,p.x(),p.z(),q.x(),q.z(),0x887bb4c2,1);}int x=(int)p.x(),y=(int)p.z();g.fill(x-4,y-4,x+5,y+5,i==selected?0xffffce66:0xfff4f1e6);g.drawString(font,"P"+(i+1),x+7,y-4,0xfff4f1e6,false);}
         for(var pos:junctions){var p=screen(pos.getX()+.5,pos.getZ()+.5);int x=(int)p.x(),y=(int)p.z();g.renderOutline(x-5,y-5,11,11,plannedNodes.containsKey(pos)?0xff55d8ea:0xff55ed94);}
-        var plan=applied==doc.revision()?host.checkedPlan():null;
-        if(overheadRevision==doc.revision()&&draftOverhead!=null)plan=draftOverhead;
+        var plan=overheadPlan();
         if(plan!=null&&plan.placement().route().active()){
             for(var part:plan.blocks.entrySet()){
                 var at=part.getKey();var p=screen(at.getX()+.5,at.getZ()+.5);
@@ -903,6 +944,10 @@ public final class RailMapScreen extends Screen {
             for(var wire:plan.wires){var a=screen(wire.from().getX()+.5,wire.from().getZ()+.5);var b=screen(wire.to().getX()+.5,wire.to().getZ()+.5);line(g,a.x(),a.z(),b.x(),b.z(),0xffc592ea,2);}
         }
         if(plan!=null){
+            for(var mast:plan.masts){
+                var mark=screen(mast.foot().x(),mast.foot().z());
+                if(inside(mark.x(),mark.z()))g.renderOutline((int)mark.x()-3,(int)mark.z()-3,7,7,0xfff4c478);
+            }
             for(var cell:plan.stretchPreview){var p=screen(cell.getX()+.5,cell.getZ()+.5);g.fill((int)p.x()-1,(int)p.z()-1,(int)p.x()+2,(int)p.z()+2,0xff79efaa);}
             if(!plan.spanStations.isEmpty()){
                 var at=plan.spanStations.get(Math.min(frameIndex,plan.spanStations.size()-1));var p=screen(at.x(),at.z());
@@ -932,7 +977,7 @@ public final class RailMapScreen extends Screen {
         String feedback=!message.isEmpty()?message:geometryError;if(!conflicts.isEmpty())feedback="红色冲突 "+conflicts.size()+" 处 · "+feedback;
         g.drawString(font,font.plainSubstrByWidth(feedback==null?"":feedback,width-16),8,height-36,geometryError.isEmpty()?0xffe8d39c:0xffff8d82,false);
         g.drawString(font,font.plainSubstrByWidth(host.feedback(),width-16),8,height-24,0xffc4d6df,false);
-        String hint=tab==4?"左键选架 · 架宽 ±1 格 · Shift 右拖移架":tab==5?"左键续画 · 右键分岔 · Ctrl 多选 · 右键建连接 · Shift 右拖 · 左 Alt 锁轴":tiles.sourceStatus()+" · "+tiles.message;
+        String hint=tab==4?"左键选架 · Shift 右拖柱脚 · 右键切换方向":tab==5?"左键续画 · 右键分岔 · Ctrl 多选 · 右键建连接 · Shift 右拖 · 左 Alt 锁轴":tiles.sourceStatus()+" · "+tiles.message;
         g.drawString(font,font.plainSubstrByWidth(spanIndex>=0?spanLabel():hint,width-16),8,height-12,0xffbacdd5,false);
         super.render(g,mouseX,mouseY,partial);
         if(hovered!=null)g.renderComponentTooltip(font,List.of(Component.literal(hovered.pos().toShortString()),Component.literal(hovered.reason())),mouseX,mouseY);
@@ -1205,6 +1250,12 @@ public final class RailMapScreen extends Screen {
         double length=Math.max(1,(p.x()-origin.x())*dir.x()+(p.z()-origin.z())*dir.z());
         return RailMapDocument.grid(origin.x()+dir.x()*length,origin.y(),origin.z()+dir.z()*length);
     }
+    private NodePick refreshedPick(CompoundTag project,NodePick pick){
+        var design=host.civilDesign(RailProject.routes(project).get(pick.lane()));
+        var anchor=design.designNodes().get(pick.anchor().pos());
+        RailPath.require(anchor!=null&&anchor.center().distance(pick.anchor().center())<1e-6,"续铺后所选接点位置已改变，请重新选点");
+        return new NodePick(pick.lane(),anchor.facing(pick.anchor().tangent()),design.path.at(design.nodeStations.get(anchor.pos())));
+    }
     private NodePick extendReceivingEnd(CompoundTag project,NodePick end){
         var route=RailProject.routes(project).get(end.lane());
         var state=RailMapDocument.decode(route);
@@ -1259,10 +1310,19 @@ public final class RailMapScreen extends Screen {
         host.civilDesign(next).validatePlacement();
         keepView(next);selected=1;drawing=b==null;message=b==null?"继续点击可延长支线":"已连接两个节点，随所选轨道一同施工";
     }
+    private RailPlan.Mast mastAt(double x,double y){
+        var plan=overheadPlan();if(plan==null)return null;
+        RailPlan.Mast nearest=null;double best=9;
+        for(var mast:plan.masts){
+            double d=distance(x,y,mast.foot());
+            if(d<best){nearest=mast;best=d;}
+        }
+        return nearest;
+    }
     private int frameAt(double x,double y){
-        if(applied!=doc.revision()||!settings().contains("RailExisting")||host.checkedPlan()==null)return -1;
-        var stations=host.checkedPlan().spanStations;int best=-1;double nearest=10;
-        var plan=host.checkedPlan();
+        var plan=overheadPlan();if(plan==null)return -1;
+        var mast=mastAt(x,y);if(mast!=null)return mast.section();
+        var stations=plan.spanStations;int best=-1;double nearest=10;
         for(int i=0;i<stations.size();i++){
             var at=stations.get(i);double d=distance(x,y,at);
             if(d<nearest){nearest=d;best=i;}
@@ -1281,13 +1341,11 @@ public final class RailMapScreen extends Screen {
     }
     private void moveFrame(double x,double y){
         var a=view.world(rightX-mapX,rightY-mapY,mapW,mapH);var b=view.world(x-mapX,y-mapY,mapW,mapH);
-        var plan=host.checkedPlan();var at=plan.spanStations.get(frameIndex);
-        double station=0,best=Double.POSITIVE_INFINITY;
-        for(double s=0;s<=plan.path.length()+1;s+=1){var d=plan.path.at(s).distance(at);if(d<best){best=d;station=s;}}
+        var plan=overheadPlan();double station=pickedMast.station();
         var t=plan.path.frame(station,0,0,false,0).tangent();var dx=b.x()-a.x();var dz=b.z()-a.z();
-        var group=RailSpanGroup.load(settings().getCompound("RailSpanGroup"));var base=group.frames().getOrDefault(frameIndex,new RailSpanGroup.Frame(group.split(),0));
+        var group=RailSpanGroup.load(settings().getCompound("RailSpanGroup"));var base=mastEdit(group,pickedMast);
         int along=(int)Math.round(dx*t.x()+dz*t.z()),side=(int)Math.round(dx*t.z()-dz*t.x());
-        setFrame(group,frameIndex,new RailSpanGroup.Frame(base.split(),base.foot()+side,base.width(),base.along()+along));
+        if(side!=0||along!=0)setFrame(group,RailSpanGroup.mastKey(frameIndex,pickedMast.lane()),base.move(side,along));
     }
     @Override public boolean mouseClicked(double x,double y,int button){
         pointerX=x;pointerY=y;
@@ -1299,8 +1357,12 @@ public final class RailMapScreen extends Screen {
         }
         if(super.mouseClicked(x,y,button))return true;if(!inside(x,y))return false;setFocused(null);
         if(button==1&&shift()){
-            int frame=frameAt(x,y);
-            if(frame>=0){frameIndex=dragFrame=frame;rightX=x;rightY=y;tab=4;rebuild();return true;}
+            pickedMast=mastAt(x,y);
+            if(pickedMast==null){
+                int frame=frameAt(x,y);var plan=overheadPlan();
+                if(frame>=0)pickedMast=new RailPlan.Mast(frame,-1,plan.spanStations.get(frame),plan.sectionStations.get(frame));
+            }
+            if(pickedMast!=null){frameIndex=dragFrame=pickedMast.section();rightX=x;rightY=y;tab=4;rebuild();return true;}
             var pick=pointAt(x,y);
             if(pick!=null){
                 if(!selection.contains(pick)){selection.clear();selection.add(pick);}

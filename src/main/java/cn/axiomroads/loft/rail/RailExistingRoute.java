@@ -39,6 +39,7 @@ public record RailExistingRoute(List<Edge> edges) {
         }
         V entry(){return start.sub(a.mul(.5));}
         V exit(){return end.sub(b.mul(.5));}
+        Edge reversed(){return new Edge(to,from,end,start,b,a,upB,upA,handle,endState,state,material,straight);}
         private void sample(List<V> points,List<V> normals){
             append(points,normals,entry(),upA);
             var p1=start.add(a.mul(handle));var p2=end.add(b.mul(handle));
@@ -69,6 +70,50 @@ public record RailExistingRoute(List<Edge> edges) {
         if(previous!=null)require(nodes.add(previous.to()),"请拆分闭合的补网区间");
     }
     public boolean active(){return !edges.isEmpty();}
+    boolean sameAlignment(RailExistingRoute other){
+        if(edges.size()!=other.edges.size())return false;
+        for(int i=0;i<edges.size();i++){
+            var a=edges.get(i);var b=other.edges.get(i);
+            if(!a.from.equals(b.from)||!a.to.equals(b.to)||!a.material.equals(b.material)||a.straight!=b.straight
+                ||a.start.distance(b.start)>.001||a.end.distance(b.end)>.001||Math.abs(a.handle-b.handle)>.001
+                ||a.a.distance(b.a)>1e-5||a.b.distance(b.b)>1e-5||a.upA.distance(b.upA)>1e-5||a.upB.distance(b.upB)>1e-5)return false;
+        }
+        return true;
+    }
+    /** Join open chains at physical degree-two nodes before spacing their masts. */
+    static void joinContinuations(List<RailExistingRoute> routes,java.util.function.Predicate<BlockPos> branched){
+        var neighbours=new HashMap<BlockPos,Set<BlockPos>>();
+        for(var route:routes)for(var edge:route.edges){
+            neighbours.computeIfAbsent(edge.from,k->new HashSet<>()).add(edge.to);
+            neighbours.computeIfAbsent(edge.to,k->new HashSet<>()).add(edge.from);
+        }
+        for(int i=0;i<routes.size();i++){
+            var chain=routes.get(i);
+            for(int j=i+1;j<routes.size();j++){
+                var other=routes.get(j);
+                boolean joined=false;
+                for(boolean prepend:List.of(false,true)){
+                    var tip=prepend?chain.edges.getFirst().reversed():chain.edges.getLast();
+                    if(neighbours.get(tip.to).size()!=2||branched.test(tip.to))continue;
+                    var forward=other.edges.getFirst();var reverse=other.edges.getLast().reversed();
+                    var next=tip.to.equals(forward.from)?forward:reverse;
+                    if(!tip.to.equals(next.from)||tip.b.dot(next.a)>-.999||tip.exit().distance(next.entry())>=.001||tip.upB.dot(next.upA)<.999)continue;
+                    var extension=next==forward?other.edges:other.edges.reversed().stream().map(Edge::reversed).toList();
+                    var edges=new ArrayList<Edge>();
+                    if(prepend)edges.addAll(extension.reversed().stream().map(Edge::reversed).toList());
+                    edges.addAll(chain.edges);
+                    if(!prepend)edges.addAll(extension);
+                    if(edges.getFirst().from.equals(edges.getLast().to)||edges.size()>512
+                        ||edges.stream().mapToDouble(e->e.start.distance(e.end)+1).sum()>4001
+                        ||edges.stream().mapToDouble(Edge::polygonLength).sum()>8192
+                        ||edges.stream().map(Edge::from).distinct().count()!=edges.size()
+                        ||edges.stream().anyMatch(e->e.from.equals(edges.getLast().to)))continue;
+                    chain=new RailExistingRoute(edges);routes.set(i,chain);routes.remove(j);joined=true;break;
+                }
+                if(joined)j=i;
+            }
+        }
+    }
     private static void append(List<V> points,List<V> normals,V p,V n){
         if(points.isEmpty()||points.getLast().distance(p)>1e-7){points.add(p);normals.add(n);}
     }

@@ -14,7 +14,13 @@ final class RailMastSide {
         Layout(RailTemplate template,int padding){this(template,padding,List.of());}
     }
     static Layout orient(RailTemplate source,RailPlacement.Side side,boolean separate){
-        if(side==RailPlacement.Side.TEMPLATE)return new Layout(source,0);
+        return orient(source,side,separate,false);
+    }
+    static RailTemplate reversed(RailTemplate source){
+        return orient(source,RailPlacement.Side.TEMPLATE,true,true).template();
+    }
+    private static Layout orient(RailTemplate source,RailPlacement.Side side,boolean separate,boolean reverse){
+        if(!reverse&&side==RailPlacement.Side.TEMPLATE)return new Layout(source,0);
         var parts=new HashSet<BlockPos>();
         var cells=new HashMap<BlockPos,RailRequest.Seed>();
         var supports=new HashSet<BlockPos>();
@@ -50,10 +56,10 @@ final class RailMastSide {
         }
         boolean left=supports.stream().anyMatch(p->p.getX()>axis+.01);
         boolean right=supports.stream().anyMatch(p->p.getX()<axis-.01);
-        require(!(left&&right),"双侧门架请使用「按模板」");
-        require(left||right,"未识别到单侧柱位，请使用「按模板」");
+        require(reverse||!(left&&right),"双侧门架请使用「按模板」");
+        require(reverse||left||right,"未识别到单侧柱位，请使用「按模板」");
         // In Minecraft, facing +Z places +X on the player’s left.
-        if(left==(side==RailPlacement.Side.LEFT))return new Layout(source,0);
+        if(!reverse&&left==(side==RailPlacement.Side.LEFT))return new Layout(source,0);
         if(separate)parts.addAll(cells.keySet());
         int xSum=separate?source.width()-1:(int)Math.round(2*axis);
         var zRange=parts.stream().mapToInt(BlockPos::getZ).summaryStatistics();

@@ -27,7 +27,8 @@ public final class RailMapBridge {
             public CompoundTag groupOverhead(CompoundTag draft,String ids){return client.groupOverhead(draft,ids);}
             public RailMapAxis axis(CompoundTag tag){return client.mapAxis(tag);}
             public RailPlan civilDesign(CompoundTag tag){return client.civilDesign(tag);}
-            public RailPlan designOverhead(CompoundTag draft,String ids){return client.designOverhead(draft,ids);}
+            public CompoundTag designOverheadDraft(CompoundTag draft,String ids){return client.designOverheadDraft(draft,ids);}
+            public RailPlan previewOverhead(CompoundTag draft){return client.previewOverhead(draft);}
             public String saveTemplate(String slot,boolean fromBase){return client.mapTemplate(slot,fromBase);}
             public void axiomScene(RailMapScene scene){client.mapScene=scene;com.moulberry.axiom.editor.EditorUI.enable();}
             public void refresh(){refresh.run();}

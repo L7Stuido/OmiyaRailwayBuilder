@@ -5,6 +5,8 @@ import cn.axiomroads.loft.core.GridLine;
 import cn.axiomroads.loft.core.RailPath.V;
 import com.george_vi.electroenergetics.content.railway_electrification.catenary.CatenaryHolderBlock;
 import com.lhwdev.minecraft.railx.flexiTrack.*;
+import com.lhwdev.minecraft.railx.RailXConfig;
+import com.lhwdev.minecraft.railx.common.BezierConnectionUtils;
 import com.simibubi.create.content.trains.track.*;
 import com.simibubi.create.AllBlocks;
 import net.createmod.catnip.data.Couple;
@@ -34,6 +36,9 @@ public final class RailPlan {
     int tunedFrames;
     int adjustedFrames,rotatedFrames,unsupportedFrames,shortSetbackFrames;
     final List<V> spanStations=new ArrayList<>();
+    final List<Double> sectionStations=new ArrayList<>();
+    record Mast(int section,int lane,V foot,double station){}
+    final List<Mast> masts=new ArrayList<>();
     final Set<BlockPos> stretchPreview=new LinkedHashSet<>();
     final List<String> stretchRows=new ArrayList<>();
     /** Covers deterministic geometry before host relocation. Ignore map iteration order. */
@@ -226,7 +231,16 @@ public final class RailPlan {
                 if(ramp>=2&&path.length()-ramp>=2) {if(request.anchors().start()!=null)addStation(stations,ramp);if(request.anchors().end()!=null)addStation(stations,path.length()-ramp);}
                 stations.sort(Double::compare);
             }
-            for(int i=1;i<stations.size();i++) fit(seed,block,line,stations.get(i-1),stations.get(i),0);
+            int firstCurve=curves.size();
+            try{
+                for(int i=1;i<stations.size();i++)fit(seed,block,line,stations.get(i-1),stations.get(i),0);
+            }catch(RadiusFailure failed){
+                if(request.alignment().mode()!=3||request.controls().size()!=2||anchors().start()==null||anchors().end()==null||path.length()>128
+                    ||request.cant()!=0||anchors().start().normal().y()<.999999||anchors().end().normal().y()<.999999)throw failed;
+                // Half-block rail ends shorten each native curve. Extra subdivision can tighten a crossover.
+                var partial=curves.subList(firstCurve,curves.size());partial.forEach(curveSourceY::remove);partial.clear();line.clear();
+                if(!fitCrossover(seed,block,line))throw failed;
+            }
             terminals.add(line.lastEntry().getValue().pos());
             for(var entry:line.entrySet()) {
                 var n=entry.getValue();nodeStations.put(n.pos(),entry.getKey());
@@ -389,18 +403,51 @@ public final class RailPlan {
         require(curves.size()<4096,"曲线分段超过 4096 个");
         Node from=node(seed,block,a),to=node(seed,block,b);
         require(!from.pos.equals(to.pos),"曲线节点距离过近");
-        BezierConnection curve=new BezierConnection(Couple.create(from.pos,to.pos),
-            Couple.create(vec(from.center.add(from.tangent.mul(.5))),vec(to.center.sub(to.tangent.mul(.5)))),
-            Couple.create(vec(from.tangent),vec(to.tangent.mul(-1))),Couple.create(vec(from.normal),vec(to.normal)),true,false,block.getMaterial());
+        BezierConnection curve=connection(block,from,to);
         boolean valid=validCurve(curve,seed,a,b);
         if(!valid) {
-            require(b-a>=4&&depth<8,(path.alignment()==null?"原生轨道无法在 0.25 格误差内拟合；请放缓曲线或关闭方向量化":"原生轨道无法满足 0.025 格位置／0.35° 超高误差，请调整过渡长度或坡段")+"（"+fitFailure+"，里程 "+String.format(Locale.ROOT,"%.2f～%.2f",a,b)+"）");
+            if(b-a<4||depth>=8){
+                String detail=fitFailure+String.format(Locale.ROOT,"（里程 %.2f～%.2f 米）",a,b);
+                if(radiusProblem(curve)!=null)throw new RadiusFailure(detail);
+                throw new IllegalArgumentException("原生轨道无法拟合，请放缓曲线或调整过渡长度 · "+detail);
+            }
             double mid=(a+b)/2; fit(seed,block,line,a,mid,depth+1);fit(seed,block,line,mid,b,depth+1);return;
         }
         line.putIfAbsent(a,from);line.putIfAbsent(b,to);curves.add(curve);curveSourceY.put(curve,seed.y()+seed.offsetY());
     }
+    private static final class RadiusFailure extends IllegalArgumentException {RadiusFailure(String detail){super(detail);}}
+    private static BezierConnection connection(FlexiTrackBlock block,Node from,Node to){
+        return new BezierConnection(Couple.create(from.pos,to.pos),
+            Couple.create(vec(from.center.add(from.tangent.mul(.5))),vec(to.center.sub(to.tangent.mul(.5)))),
+            Couple.create(vec(from.tangent),vec(to.tangent.mul(-1))),Couple.create(vec(from.normal),vec(to.normal)),true,false,block.getMaterial());
+    }
+    private boolean fitCrossover(RailRequest.Seed seed,FlexiTrackBlock block,TreeMap<Double,Node> line){
+        double end=path.length();
+        var start=node(seed,block,0);var finish=node(seed,block,end);
+        for(double split:new double[]{0,.5,.45,.55,.4,.6,.35,.65}){
+            double s=end*split;var middle=s==0?start:node(seed,block,s);
+            if(s!=0&&(middle.pos.equals(start.pos)||middle.pos.equals(finish.pos)))continue;
+            var last=connection(block,middle,finish);
+            if(!validCurve(last,seed,s,end))continue;
+            if(s!=0){
+                var first=connection(block,start,middle);
+                if(!validCurve(first,seed,0,s))continue;
+                line.put(s,middle);curves.add(first);curveSourceY.put(first,seed.y()+seed.offsetY());
+            }
+            line.put(0.0,start);line.put(end,finish);curves.add(last);curveSourceY.put(last,seed.y()+seed.offsetY());return true;
+        }
+        return false;
+    }
     private String fitFailure="";
+    static String radiusProblem(BezierConnection curve){
+        int minimum=FlexiPlacementInfo.Companion.multiplyByRadiusFactor(curve.getMaterial(),RailXConfig.Server.Value.getFlexiTrak().getMinRadius().getAsInt());
+        double actual=BezierConnectionUtils.minRadius(curve);
+        return actual>=minimum?null:String.format(Locale.ROOT,"RailX 半径 %.3f 格，要求 %d 格，轨段 %s → %s",actual,minimum,
+            curve.bePositions.getFirst().toShortString(),curve.bePositions.getSecond().toShortString());
+    }
     private boolean validCurve(BezierConnection c,RailRequest.Seed seed,double a,double b) {
+        String radius=radiusProblem(c);
+        if(radius!=null){fitFailure=radius;return false;}
         List<V> nativePoints=new ArrayList<>(),target=new ArrayList<>();
         int samples=Math.max(16,(int)Math.ceil((b-a)*8));
         double lateral=seed.x()+seed.offsetX()-request.base().pivot();
@@ -433,11 +480,6 @@ public final class RailPlan {
         for(int i=1;i<nativePoints.size();i++) {
             V d=nativePoints.get(i).sub(nativePoints.get(i-1));
             if(d.horizontal()<1e-7||Math.abs(d.y())/d.horizontal()>.0701){fitFailure="原生轨道坡度超限";return false;}
-            if(i>1) {
-                V before=nativePoints.get(i-1).sub(nativePoints.get(i-2));
-                double angle=Math.acos(Math.clamp((d.x()*before.x()+d.z()*before.z())/(d.horizontal()*before.horizontal()),-1,1));
-                if(angle>1e-6&&(d.horizontal()+before.horizontal())*.5/angle<31.5){fitFailure="原生轨道局部半径不足";return false;}
-            }
         }
         return Double.isFinite(c.getLength())&&c.getLength()<=128;
     }

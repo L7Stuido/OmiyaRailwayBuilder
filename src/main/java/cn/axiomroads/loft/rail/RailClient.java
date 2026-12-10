@@ -114,6 +114,7 @@ public final class RailClient {
         require(savedPole!=null,"请先保存独立网架模板");
         var next=RailProject.slot(draft,0,true);
         next.put("RailExisting",route.save());
+        next.put("RailSpanGroup",new RailSpanGroup(List.of(),false,0).save());
         next.putBoolean("RailTerrainAdaptive",false);next.putBoolean("RailSeparatePoles",true);
         next.putBoolean("RailWires",true);
         RailProject.points(next,route.edges().getFirst().entry(),route.edges().getLast().exit());
@@ -383,14 +384,16 @@ public final class RailClient {
         var ids=new LinkedHashSet<Integer>();
         for(var word:list.trim().split("[,，、\\s]+")){try{ids.add(Integer.parseInt(word));}catch(NumberFormatException ex){throw new IllegalArgumentException("请输入路径编号，例如 1,2");}}
         require(ids.size()>=(civil?1:2)&&ids.size()<=RailBatch.LIMIT,"请选择有效施工路径，最多 8 条");
-        var requests=new ArrayList<RailRequest>();var reader=new RailClient();reader.savedBase=savedBase;reader.savedPole=savedPole;reader.mapBase=mapBase;
+        status="";
+        var selected=new LinkedHashMap<Integer,RailRequest>();var reader=new RailClient();reader.savedBase=savedBase;reader.savedPole=savedPole;reader.mapBase=mapBase;
         for(int id:ids){
             var tag=slots.get(id);require(tag!=null,"工程中没有路径 "+id);
             require(!RailProject.pendingRebind(draft.getCompound(RailProject.KEY),id-1),"第 "+id+" 股的关联线路待修整，请调整控制点后再施工");
             reader.load(tag);require(!reader.terrainAdaptive,"路径 "+id+" 需按已保存的地形勘测单独施工");
             var controls=RailMapDocument.decode(tag).points();
-            requests.add(civil?reader.civilRequest(controls):reader.requestFor(controls));
+            selected.put(id-1,civil?reader.civilRequest(controls):reader.requestFor(controls));
         }
+        var requests=List.copyOf(RailProjectBindings.resolve(draft.getCompound(RailProject.KEY),selected).values());
         if(requests.size()==1){
             var req=requests.getFirst();new RailPlan(req).validatePlacement();
             pending=++sequence;PacketDistributor.sendToServer(new RailPackets.Command(pending,0,mc.level.dimension().location(),req));
@@ -404,7 +407,10 @@ public final class RailClient {
             var group=RailSpanGroup.load(next.getCompound("RailSpanGroup"));
             if(old.equals(routes.getFirst())&&group.peers().equals(routes.subList(1,routes.size())))return next;
             next.put("RailExisting",routes.getFirst().save());
-            next.put("RailSpanGroup",new RailSpanGroup(routes.subList(1,routes.size()),false,0).save());
+            var peers=routes.subList(1,routes.size());
+            boolean same=old.sameAlignment(routes.getFirst())&&group.peers().size()==peers.size();
+            for(int i=0;same&&i<peers.size();i++)same=group.peers().get(i).sameAlignment(peers.get(i));
+            next.put("RailSpanGroup",(same?new RailSpanGroup(peers,group.split(),group.row(),group.frames(),0):new RailSpanGroup(peers,false,0)).save());
             RailProject.points(next,routes.getFirst().edges().getFirst().entry(),routes.getFirst().edges().getLast().exit());return next;
         }
         var next=overheadDraft(draft,routes.getFirst());
@@ -414,17 +420,28 @@ public final class RailClient {
         return next;
     }
     RailPlan civilDesign(CompoundTag tag){
+        return new RailPlan(civilRequest(tag));
+    }
+    private RailRequest civilRequest(CompoundTag tag){
         var reader=new RailClient();reader.savedBase=savedBase;reader.mapBase=mapBase;reader.load(tag);
-        return new RailPlan(reader.civilRequest(RailMapDocument.decode(tag).points()));
+        return reader.civilRequest(RailMapDocument.decode(tag).points());
+    }
+    private Map<Integer,RailRequest> selectedCivil(CompoundTag draft,String selection){
+        var slots=RailProject.routes(draft);
+        var requests=new LinkedHashMap<Integer,RailRequest>();
+        for(var word:selection.split(",")){
+            int id=Integer.parseInt(word)-1;var tag=slots.get(id);
+            require(tag!=null&&requests.size()<RailBatch.LIMIT,"所选股道无效");
+            requests.put(id,civilRequest(tag));
+        }
+        return RailProjectBindings.resolve(draft.getCompound(RailProject.KEY),requests);
     }
     CompoundTag groupOverhead(CompoundTag draft,String selection){
         var level=Minecraft.getInstance().level;
-        var slots=RailProject.routes(draft);var routes=new ArrayList<RailExistingRoute>();
+        var routes=new ArrayList<RailExistingRoute>();
         loadTemplates();
-        for(var word:selection.split(",")){
-            int id=Integer.parseInt(word)-1;var tag=slots.get(id);
-            require(tag!=null&&routes.size()<RailBatch.LIMIT,"所选股道无效");
-            var design=civilDesign(tag);
+        for(var entry:selectedCivil(draft,selection).entrySet()){
+            int id=entry.getKey();var design=new RailPlan(entry.getValue());
             var edges=new ArrayList<RailExistingRoute.Edge>();
             for(var curve:design.curves){
                 var from=curve.bePositions.getFirst();var to=curve.bePositions.getSecond();
@@ -437,25 +454,28 @@ public final class RailClient {
             }
             routes.add(new RailExistingRoute(edges));
         }
-        primaryFirst(routes);
+        prepareOverheadRoutes(routes);
         return surveyedGroup(draft,routes,selection);
     }
-    private static void primaryFirst(List<RailExistingRoute> routes){
+    private static void prepareOverheadRoutes(List<RailExistingRoute> routes){
+        var level=Minecraft.getInstance().level;
+        RailExistingRoute.joinContinuations(routes,pos->level.hasChunkAt(pos)&&level.getBlockEntity(pos) instanceof com.simibubi.create.content.trains.track.TrackBlockEntity be&&be.getConnections().size()>2);
         var main=Collections.max(routes,Comparator.comparingDouble(r->r.edges().stream().mapToDouble(e->e.entry().distance(e.exit())).sum()));
         if(main!=routes.getFirst()){routes.remove(main);routes.addFirst(main);}
     }
-    RailPlan designOverhead(CompoundTag draft,String selection){
-        var slots=RailProject.routes(draft);var routes=new ArrayList<RailExistingRoute>();
-        for(var word:selection.split(",")){
-            var design=civilDesign(slots.get(Integer.parseInt(word)-1));
+    CompoundTag designOverheadDraft(CompoundTag draft,String selection){
+        var routes=new ArrayList<RailExistingRoute>();
+        for(var request:selectedCivil(draft,selection).values()){
+            var design=new RailPlan(request);
             var edges=design.curves.stream().map(c->RailExistingRoute.Edge.read(design.blocks::get,c)).toList();
             routes.add(new RailExistingRoute(edges));
         }
         require(savedPole!=null,"请先保存网架模板");
-        primaryFirst(routes);
+        prepareOverheadRoutes(routes);
+        return surveyedGroup(draft,routes,selection);
+    }
+    RailPlan previewOverhead(CompoundTag draft){
         var reader=new RailClient();reader.savedPole=savedPole;reader.load(draft);
-        reader.existing=routes.getFirst();reader.terrainAdaptive=false;reader.wires=true;
-        reader.spanGroup=new RailSpanGroup(routes.subList(1,routes.size()),false,0);
         var req=reader.requestFor(List.of());
         return new RailPlan(req,null,Minecraft.getInstance().level);
     }
@@ -521,17 +541,17 @@ public final class RailClient {
         if(linked.size()>1){
             try{
                 require(!terrainAdaptive,"主支线一并施工请关闭地形自适应");
-                var ids=new TreeSet<Integer>();var requests=new ArrayList<RailRequest>();
-                requests.add(previewState.request());ids.add(project.getInt("Active")+1);
+                var ids=new TreeSet<Integer>();var requests=new LinkedHashMap<Integer,RailRequest>();
+                requests.put(project.getInt("Active"),previewState.request());ids.add(project.getInt("Active")+1);
                 for(var value:project.getList("Routes",10)){
                     var entry=(CompoundTag)value;int id=entry.getInt("Id");
                     if(!linked.contains(id))continue;
                     var reader=new RailClient();reader.savedBase=savedBase;reader.savedPole=savedPole;reader.mapBase=mapBase;
                     var tag=entry.getCompound("Settings");reader.load(tag);
                     require(!reader.terrainAdaptive,"主支线一并施工请关闭地形自适应");
-                    requests.add(reader.requestFor(RailMapDocument.decode(tag).points()));ids.add(id+1);
+                    requests.put(id,reader.requestFor(RailMapDocument.decode(tag).points()));ids.add(id+1);
                 }
-                require(ids.size()==linked.size(),"工程缺少关联路径");sendBatch(requests,ids);
+                require(ids.size()==linked.size(),"工程缺少关联路径");sendBatch(List.copyOf(RailProjectBindings.resolve(project,requests).values()),ids);
             }catch(IllegalArgumentException ex){feedback(ex.getMessage());}
             return;
         }

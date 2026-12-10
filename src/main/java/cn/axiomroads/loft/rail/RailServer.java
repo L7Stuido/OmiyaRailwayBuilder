@@ -9,7 +9,6 @@ import com.george_vi.electroenergetics.foundation.nodes.InWorldNodeConnection;
 import com.george_vi.electroenergetics.simulation.infrastructure.InfrastructureSavedData;
 import com.lhwdev.minecraft.railx.flexiTrack.*;
 import com.lhwdev.minecraft.railx.RailXConfig;
-import com.lhwdev.minecraft.railx.common.BezierConnectionUtils;
 import com.omiyaplus.railx.height.FlexiTrackHeightAccess;
 import com.omiyaplus.railx.placement.FinePlacement;
 import com.simibubi.create.AllBlocks;
@@ -176,8 +175,8 @@ public final class RailServer {
         }
         var railConfig=RailXConfig.Server.Value.getFlexiTrak();
         for(var curve:p.curves) {
-            int minimum=FlexiPlacementInfo.Companion.multiplyByRadiusFactor(curve.getMaterial(),railConfig.getMinRadius().getAsInt());
-            require(BezierConnectionUtils.minRadius(curve)>=minimum,"曲线半径小于服务器 RailX／轨距限制："+minimum+" 格");
+            String radius=RailPlan.radiusProblem(curve);
+            require(radius==null,radius);
             require(curve.getLength()<=railConfig.getPlacementLength().getAsInt(),"轨道分段超过服务器 RailX 长度限制");
         }
         var branch=p.anchors().start();

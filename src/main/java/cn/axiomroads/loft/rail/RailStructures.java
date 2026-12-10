@@ -374,6 +374,12 @@ final class RailStructures {
         int row=Math.max(0,group.row());require(split||row<rows.size(),"模板的伸缩行已改变，请重新选择");
         var stations=new TreeSet<Double>();stations.add(0.0);stations.add(plan.path.length());
         for(double s=request.span();s<=plan.path.length()-2;s+=request.span())stations.add(s);
+        if(paths.size()==1&&ports.size()==1){
+            var binding=new Binding(-xs.getFirst(),request.poleHeight());var extra=new ArrayList<Double>();
+            double from=0;
+            for(double to:stations)if(to>from){fitPoleSpan(pole,binding,ports,from,to,extra,0);from=to;}
+            stations.addAll(extra);
+        }
         // Include starts and ends of shorter station tracks in the common transverse sections.
         for(var p:paths.subList(1,paths.size()))for(double end:new double[]{0,p.length()}){
             var q=p.at(end);double best=Double.POSITIVE_INFINITY,nearest=0;
@@ -385,11 +391,13 @@ final class RailStructures {
         var lastSplit=new HashMap<Integer,Double>();
         double previous=-2;
         for(double original:stations){
-            var edit=group.frames().get(plan.spanStations.size());
-            double station=original+(edit==null?0:edit.along());
+            int section=plan.spanStations.size();
+            var sectionEdit=group.frames().get(section);
+            double station=original+(sectionEdit==null?0:sectionEdit.along());
             require(station>=0&&station<=plan.path.length()&&station>=previous+2,"拖动越过区间或相邻门架");
             previous=station;
             var at=plan.path.at(station);
+            plan.sectionStations.add(station);
             plan.spanStations.add(at);var forward=plan.path.frame(station,0,0,false,0).tangent();
             var lanes=new ArrayList<RailPortalSpan.Lane>();
             for(int i=0;i<paths.size();i++){
@@ -398,18 +406,23 @@ final class RailStructures {
                 lanes.add(new RailPortalSpan.Lane(i,lateral(station,p),p.y()-at.y(),s));
             }
             lanes.sort(Comparator.comparingDouble(RailPortalSpan.Lane::lateral));
-            if((edit==null?split:edit.split())||rows.isEmpty()||separateMount){
+            if((sectionEdit==null?split:sectionEdit.split())||rows.isEmpty()||separateMount){
                 require(ports.size()==1,"逐股拆架需使用单挂点模板");
                 for(var lane:lanes){
+                    var individual=group.frames().get(RailSpanGroup.mastKey(section,lane.id()));
+                    var edit=individual!=null?individual:sectionEdit;
                     var template=pole;var seed=ports.getFirst().seed();double contact=xs.getFirst();
                     if(lanes.size()>1&&request.placement().side()==RailPlacement.Side.TEMPLATE){
                         var side=lane==lanes.getLast()?RailPlacement.Side.LEFT:RailPlacement.Side.RIGHT;
                         template=RailMastSide.orient(pole,side,true).template();
+                    }
+                    boolean mirrored=template!=pole;
+                    if(edit!=null&&edit.flipped()){template=RailMastSide.reversed(template);mirrored=!mirrored;}
+                    if(template!=pole){
                         seed=template.seeds().stream().filter(RailPortalSpan::contact).findFirst().orElseThrow();
                         contact=seed.x();
                         if(RailPWConfig.isCantilever(seed.state()))contact+=RailPW.ports(seed.state(),RailPW.config(template,seed)).getFirst().contact().x-.5;
                     }
-                    boolean mirrored=template!=pole;
                     if(edit!=null&&edit.width()!=0){
                         var candidates=RailPortalSpan.rows(template);
                         require(row<candidates.size(),"此网架没有可伸缩横杆");
@@ -421,13 +434,21 @@ final class RailStructures {
                     frameShift=edit==null?0:edit.foot();
                     require(frameShift==0||RailPWConfig.isCantilever(seed.state()),"分股 CEE 挂点固定，请沿轨拖动或改用共架");
                     var sockets=new HashMap<BlockPos,RailPortalSpan.Socket>();
+                    int order=mirrored?-1:1;
                     // Keep a feed wire on its own insulator when a single mast changes sides.
                     var utilities=template.seeds().stream().filter(s->isPWNode(s.state())||isElectrical(s.state()))
-                        .sorted(Comparator.comparingInt((RailRequest.Seed s)->mirrored?-s.x():s.x())
-                            .thenComparingInt(s->mirrored?-s.z():s.z()).thenComparingInt(RailRequest.Seed::y)).toList();
+                        .sorted(Comparator.comparingInt((RailRequest.Seed s)->order*s.x())
+                            .thenComparingInt(s->order*s.z()).thenComparingInt(RailRequest.Seed::y)).toList();
                     for(int j=0;j<utilities.size();j++)sockets.put(utilities.get(j).pos(),new RailPortalSpan.Socket(-1,j));
                     sockets.put(seed.pos(),new RailPortalSpan.Socket(lane.id(),seed.x()));frameSockets=sockets;
                     double position=station;var binding=new Binding(lane.lateral()-contact+frameShift,lane.height()+request.poleHeight());
+                    if(individual!=null){
+                        position=original+individual.along();
+                        require(position>=0&&position<=plan.path.length()&&position>=lastSplit.getOrDefault(lane.id(),-2.0)+1,"柱位越过区间或相邻立柱");
+                        var track=paths.get(lane.id());var center=track.at(peerStation(track,position));var base=plan.path.at(position);
+                        require(Math.abs(center.sub(base).dot(plan.path.frame(position,0,0,false,0).tangent()))<=1,"柱位超出本股道");
+                        binding=new Binding(lateral(position,center)-contact+frameShift,center.y()-base.y()+request.poleHeight());
+                    }
                     if(ports.size()==1&&RailPWConfig.isCantilever(seed.state())&&edit==null){
                         // At a turnout two independent masts can land on the same native connector.
                         // Stagger only a conflicting mast and recompute the contact over its own rail.
@@ -443,12 +464,23 @@ final class RailStructures {
                             position=trial;binding=candidate;break;
                         }
                     }
-                    placePole(template,binding,position,"group"+lane.id());lastSplit.put(lane.id(),position);
+                    require(position>=lastSplit.getOrDefault(lane.id(),-2.0)+1,"柱位越过相邻立柱");
+                    placePole(template,binding,position,"group"+lane.id(),section,lane.id());lastSplit.put(lane.id(),position);
                     frameShift=0;
                 }
             }else{
+                var edit=sectionEdit;
+                var portal=pole;var portalRow=rows.get(row);var portalSeeds=seeds;var portalXs=xs;
+                if(edit!=null&&edit.flipped()){
+                    portal=RailMastSide.reversed(pole);
+                    final var turned=portal;
+                    portalRow=RailPortalSpan.rows(portal).stream().filter(r->r.y()==rows.get(row).y()&&r.parts().size()==rows.get(row).parts().size())
+                        .min(Comparator.comparingInt(r->Math.abs(r.z()-(turned.depth()-1-rows.get(row).z())))).orElseThrow();
+                    portalSeeds=portal.seeds().stream().filter(RailPortalSpan::contact).sorted(Comparator.comparingInt(RailRequest.Seed::x)).toList();
+                    portalXs=portalSeeds.stream().map(s->s.x()+(RailPWConfig.isCantilever(s.state())?RailPW.ports(s.state(),RailPW.config(turned,s)).getFirst().contact().x-.5:0)).toList();
+                }
                 int foot=edit==null?0:edit.foot();
-                var module=RailPortalSpan.fit(pole,rows.get(row),lanes,seeds,xs,foot,edit==null?0:edit.width());
+                var module=RailPortalSpan.fit(portal,portalRow,lanes,portalSeeds,portalXs,foot,edit==null?0:edit.width());
                 var binding=new Binding(module.offset(),lanes.getFirst().height()+request.poleHeight());
                 if(edit==null&&plan.surveyDeck()&&!supported(module.template(),binding,station)){
                     for(int move:new int[]{1,-1,2,-2,3,-3,4,-4}){
@@ -459,8 +491,13 @@ final class RailStructures {
                     }
                 }
                 frameSockets=module.sockets();
-                placePole(module.template(),binding,station,"group");
-                for(var part:module.template().seeds())if(part.y()==rows.get(row).y()&&part.z()==rows.get(row).z())
+                if(edit!=null&&edit.flipped()){
+                    var sockets=new HashMap<>(frameSockets);
+                    sockets.replaceAll((pos,s)->s.lane()<0?new RailPortalSpan.Socket(-1,pole.width()-1-s.sourceX()):s);
+                    frameSockets=sockets;
+                }
+                placePole(module.template(),binding,station,"group",section,-1);
+                for(var part:module.template().seeds())if(part.y()==portalRow.y()&&part.z()==portalRow.z())
                     plan.stretchPreview.add(rawPolePos(module.template(),binding,part,station));
             }
             poleStations.add(station);
@@ -554,12 +591,26 @@ final class RailStructures {
         else stations.add(z);
     }
     private void placePole(RailTemplate pole,Binding binding,double station,String group) {
+        placePole(pole,binding,station,group,-1,-1);
+    }
+    private void placePole(RailTemplate pole,Binding binding,double station,String group,int section,int lane) {
         var rotation=rotationAt(station);Map<BlockPos,RailRequest.Seed> source=new HashMap<>();
         for(var seed:pole.seeds())source.put(seed.pos(),seed);
         var fine=precise(pole)?poleFrame(true,pole,binding,station):Map.<BlockPos,RailPWFrame.Part>of();
         var beamPositions=new HashMap<>(!precise(pole)&&RailPWConfig.hasBrackets(pole)?RailPW.brackets(plan,pole,frame(station).yaw(),item->polePos(pole,binding,item,station)):Map.<BlockPos,BlockPos>of());
         if(!precise(pole)&&pole.seeds().stream().anyMatch(s->RailPWConfig.isPW(s.state())))RailPWBrackets.trimUnmappedSupports(plan,pole,item->polePos(pole,binding,item,station),beamPositions,item->true);
         java.util.function.Function<RailRequest.Seed,BlockPos> position=item->beamPositions.getOrDefault(item.pos(),polePos(pole,binding,item,station));
+        if(section>=0){
+            var supports=pole.seeds().stream().filter(s->isPole(s.state())||RailPWConfig.isPW(s.state())&&RailPW.isMast(s.state())).toList();
+            if(supports.isEmpty())supports=pole.seeds();
+            int bottom=supports.stream().mapToInt(RailRequest.Seed::y).min().orElseThrow();
+            for(var s:supports)if(s.y()==bottom){
+                var part=fine.get(s.pos());var pos=part==null?position.apply(s):part.host();if(pos==null)continue;
+                var foot=RailPlan.point(pos.getBottomCenter());
+                if(part!=null)foot=foot.add(new V(part.pose().dx(),part.pose().dy(),part.pose().dz()));
+                plan.masts.add(new RailPlan.Mast(section,lane,foot,station));
+            }
+        }
         if(plan.surveyDeck()){
             var fit=new RailFootFit(plan,1,0,0);
             for(var seed:pole.seeds()){

@@ -10,6 +10,73 @@ import static cn.axiomroads.loft.rail.RailAlignmentGameTests.*;
 @GameTestHolder("axiom_connected_loft")
 @PrefixGameTestTemplate(false)
 public class RailProjectGameTests {
+    @GameTest(template="empty",timeoutTicks=100)
+    public static void nativeCrossoverRadius(GameTestHelper h){
+        var origin=new V(245.5,90.5,-2351.5);var tangent=new V(0,0,1);
+        for(int[] span:new int[][]{{29,4},{32,5},{35,6},{40,8},{16,12}}){
+            var end=origin.add(new V(span[1],0,span[0]));
+            var req=new RailRequest(List.of(origin,end),base(1),null,32,0,false,false,0,0,false)
+                .aligned(cn.axiomroads.loft.core.RailAlignment.Spec.nodes(0));
+            var block=(com.lhwdev.minecraft.railx.flexiTrack.FlexiTrackBlock)com.lhwdev.minecraft.railx.flexiTrack.FlexiTrackMaterial.INSTANCE.maybeFlexible(req.seeds().getFirst().state().getBlock());
+            var a=new RailAnchors.Anchor(net.minecraft.core.BlockPos.containing(RailPlan.vec(origin)),block.defaultBlockState(),origin,tangent,new V(0,1,0));
+            var b=new RailAnchors.Anchor(net.minecraft.core.BlockPos.containing(RailPlan.vec(end)),block.defaultBlockState(),end,tangent.mul(-1),new V(0,1,0));
+            try{
+                var plan=new RailPlan(req.anchored(new RailAnchors(a,b)));
+                double radius=plan.curves.stream().mapToDouble(com.lhwdev.minecraft.railx.common.BezierConnectionUtils::minRadius).min().orElseThrow();
+                h.assertTrue(span[0]!=16&&radius>=32,"invalid native crossover radius "+radius);
+            }catch(IllegalArgumentException ex){
+                h.assertTrue(span[0]==16&&ex.getMessage().contains("半径"),ex.getMessage());
+            }
+        }
+        h.succeed();
+    }
+    @GameTest(template="empty",timeoutTicks=100)
+    public static void storedParentEndBecomesThroughNode(GameTestHelper h){
+        var parent=request(h,205,spec(0,List.of(straight(32)),List.of()),1);
+        var old=new RailPlan(parent);var pos=old.terminals.getFirst();var anchor=old.designNodes().get(pos);
+        var child=parent.aligned(spec(0,List.of(arc(140,25,0)),List.of())).anchored(new RailAnchors(anchor,null));
+        var longer=parent.aligned(spec(0,List.of(straight(32),straight(32)),List.of()));
+        var project=new net.minecraft.nbt.CompoundTag();var parents=new net.minecraft.nbt.CompoundTag();parents.putInt("1",0);project.put("Parents",parents);
+        var selected=new LinkedHashMap<Integer,RailRequest>();selected.put(1,child);selected.put(0,longer);
+        var fixed=RailProjectBindings.resolve(project,selected);
+        var start=fixed.get(1).anchors().start();
+        h.assertTrue(start.pos().equals(pos)&&start.junction(),"branch moved when parent end became a junction");
+        RailBatch.compile(List.copyOf(fixed.values()));
+        var wrong=new RailAnchors.Anchor(pos,anchor.state(),anchor.center().add(new V(.1,0,0)),anchor.tangent(),anchor.normal());
+        selected.put(1,child.anchored(new RailAnchors(wrong,null)));
+        try{RailProjectBindings.resolve(project,selected);h.fail("moved parent silently accepted");}
+        catch(IllegalArgumentException ex){h.assertTrue(ex.getMessage().contains(pos.toShortString()),"missing changed parent position");}
+        h.succeed();
+    }
+    @GameTest(template="empty",timeoutTicks=160,batch="sharedDesignNode48")
+    public static void secondaryParentAtSameNodeResolvesInAnyOrder(GameTestHelper h){
+        var main=request(h,206,spec(0,List.of(straight(96)),List.of()),1);
+        var trunk=new RailPlan(main);
+        var pos=trunk.curves.getFirst().bePositions.getSecond();
+        var joint=trunk.plannedJunctions().get(pos);
+        var forward=main.aligned(spec(0,List.of(arc(120,24,0)),List.of())).anchored(new RailAnchors(joint,null));
+        var secondParent=new RailPlan(forward).designNodes().get(pos);
+        var reverse=main.aligned(spec(0,List.of(arc(120,24,0)),List.of())).anchored(new RailAnchors(secondParent,null));
+        var stale=new RailAnchors.Anchor(pos,joint.state(),joint.center(),joint.tangent(),joint.normal(),joint.incoming().east(),joint.through());
+        try{
+            RailBatch.compile(List.of(main,forward.anchored(new RailAnchors(stale,null))));
+            h.fail("changed incoming neighbour accepted");
+        }catch(IllegalArgumentException expected){
+            h.assertTrue(expected.getMessage().contains(pos.toShortString()),"missing stale node position");
+        }
+        var requests=List.of(reverse,forward,main);
+        var plan=RailBatch.compile(requests);
+        h.assertTrue(RailBatch.compile(List.of(main,forward,reverse)).nodes.keySet().equals(plan.nodes.keySet()),"order changed native nodes");
+        var player=RailTemplateGameTests.prepare(h,plan,"ACL_Node48");
+        var chunks=pin(h,plan,new HashSet<>());
+        var level=h.getLevel();
+        RailConstructionQueue.submitBatch(player,new RailPackets.Batch(480,level.dimension().location(),requests),result->h.runAfterDelay(30,()->{
+            h.assertTrue(result.success(),result.message());
+            graph(h,plan.curves,1);
+            h.assertTrue(((TrackBlockEntity)level.getBlockEntity(pos)).getConnections().size()==4,"expected four native edges");
+            unpin(h,chunks);h.succeed();
+        }));
+    }
     @GameTest(template="empty",timeoutTicks=360,batch="draftJunction36")
     public static void unbuiltMainAndBranchShareOneNativeGraph(GameTestHelper h){
         var main=request(h,203,spec(0,List.of(straight(96)),List.of()),1);
