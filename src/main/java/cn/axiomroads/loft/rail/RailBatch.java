@@ -25,7 +25,7 @@ final class RailBatch {
             plannedBlocks+=plan.blocks.size();require(plannedBlocks<=RailPlan.BLOCK_LIMIT,"多路径工程方块规模超限");
         }
         var available=new HashMap<BlockPos,RailAnchors.Anchor>();
-        var used=new HashSet<BlockPos>();
+
         while(!remaining.isEmpty()){
             var p=remaining.keySet().stream().filter(plan->java.util.stream.Stream.of(plan.anchors().start(),plan.anchors().end()).filter(Objects::nonNull).allMatch(a->available.containsKey(a.pos())))
                 .findFirst().orElseThrow(()->new IllegalArgumentException("未找到支线所接的草稿节点，请一同选择主线；主线改线后请重新选择分岔点"));
@@ -38,7 +38,7 @@ final class RailBatch {
                     &&parent.tangent().distance(anchor.tangent())<1e-6&&parent.normal().distance(anchor.normal())<1e-6
                     &&Objects.equals(parent.incoming(),anchor.incoming())&&Objects.equals(parent.through(),anchor.through()),
                     "连接的主线节点已改变，请重新选择："+anchor.pos().toShortString());
-                require(used.add(anchor.pos()),"同一节点只能新增一条连接");
+
                 joints.add(anchor.pos());combined.batchJunctions.add(anchor.pos());
             }
             if(!attachments.isEmpty()){
@@ -63,7 +63,7 @@ final class RailBatch {
                 }
 
             }
-            available.putAll(p.designNodes());
+            p.designNodes().forEach(available::putIfAbsent);
             var footprint=new HashSet<>(p.blocks.keySet());footprint.addAll(p.strutFootprint);footprint.addAll(p.fakeTracks);
             for(var pos:footprint)if(!occupied.add(pos)&&attachments.isEmpty()&&!sharedBed(combined,p,pos))throw new IllegalArgumentException("独立路径占地相交："+pos.toShortString()+"；请从主线草稿节点绘制支线");
             require(occupied.size()<=RailPlan.BLOCK_LIMIT,"多路径工程总占地超限");

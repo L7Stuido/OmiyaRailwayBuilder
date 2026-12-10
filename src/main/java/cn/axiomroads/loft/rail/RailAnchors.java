@@ -38,12 +38,28 @@ public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSe
     public static Anchor junction(Level level, BlockPos pos, V forward) {
         require(level.getBlockEntity(pos) instanceof FlexiTrackBlockEntity, "请选择已铺设的 RailX 中间节点");
         var edges=((TrackBlockEntity)level.getBlockEntity(pos)).getConnections();
-        require(edges.size()==2,"单开道岔需选择正线上恰好有两个曲线连接的节点");
-        var ordered=edges.values().stream().sorted(Comparator.comparingDouble(c->RailPlan.point(c.axes.getFirst()).dot(forward))).toList();
-        var a=ordered.getFirst();var b=ordered.getLast();
-        require(a.axes.getFirst().normalize().dot(b.axes.getFirst().normalize()) < -.999999 && a.normals.getFirst().distanceTo(b.normals.getFirst())<1e-5,"道岔入口需要共切线、同法线的正线节点");
-        require(Math.abs(a.normals.getFirst().dot(new net.minecraft.world.phys.Vec3(a.axes.getFirst().z,0,-a.axes.getFirst().x).normalize()))<1e-4,"请选择无超高的道岔区");
-        return fromCurve(level,pos,a,b.bePositions.getSecond());
+        require(edges.size()>=2,"道岔需选择有贯通连接的轨道节点");
+        var ordered=edges.values().stream().sorted(Comparator.comparing(c->c.bePositions.getSecond())).toList();
+        com.simibubi.create.content.trains.track.BezierConnection incoming=null,through=null;
+        double best=-Double.MAX_VALUE;
+        for(var a:ordered)for(var b:ordered){
+            if(!compatible(a,b))continue;
+            // Where branch tangents coincide, prefer the straightest continuation between the far endpoints.
+            var chordA=net.minecraft.world.phys.Vec3.atLowerCornerOf(a.bePositions.getSecond().subtract(pos)).normalize();
+            var chordB=net.minecraft.world.phys.Vec3.atLowerCornerOf(b.bePositions.getSecond().subtract(pos)).normalize();
+            double score=-2*RailPlan.point(a.axes.getFirst().normalize()).dot(forward)-chordA.dot(chordB);
+            if(score>best){best=score;incoming=a;through=b;}
+        }
+        require(incoming!=null,"道岔入口需要共切线、同法线且无超高的正线节点");
+        return fromCurve(level,pos,incoming,through.bePositions.getSecond());
+    }
+    private static boolean compatible(com.simibubi.create.content.trains.track.BezierConnection a,com.simibubi.create.content.trains.track.BezierConnection b){
+        var axis=a.axes.getFirst().normalize();
+        var center=a.starts.getFirst().subtract(axis.scale(.5));
+        return axis.dot(b.axes.getFirst().normalize()) < -.999999
+            && center.distanceTo(b.starts.getFirst().subtract(b.axes.getFirst().normalize().scale(.5)))<1e-5
+            && a.normals.getFirst().distanceTo(b.normals.getFirst())<1e-5
+            && Math.abs(a.normals.getFirst().dot(new net.minecraft.world.phys.Vec3(axis.z,0,-axis.x).normalize()))<1e-4;
     }
     private static Anchor fromCurve(Level level,BlockPos pos,com.simibubi.create.content.trains.track.BezierConnection c,BlockPos through){
         var outward=c.axes.getFirst().scale(-1).normalize();
@@ -52,7 +68,14 @@ public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSe
     }
     public static void verify(Level level,Anchor expected) {
         if(expected==null)return;
-        var actual=expected.junction()?junction(level,expected.pos(),expected.tangent()):capture(level,expected.pos());
+        Anchor actual;
+        if(expected.junction()){
+            require(level.getBlockEntity(expected.pos()) instanceof FlexiTrackBlockEntity,"道岔节点已被移除");
+            var edges=((TrackBlockEntity)level.getBlockEntity(expected.pos())).getConnections();
+            var a=edges.get(expected.incoming());var b=edges.get(expected.through());
+            require(a!=null&&b!=null&&compatible(a,b),"道岔原有连接已变化");
+            actual=fromCurve(level,expected.pos(),a,expected.through());
+        }else actual=capture(level,expected.pos());
         require(Objects.equals(actual.incoming(),expected.incoming())&&Objects.equals(actual.through(),expected.through()),"道岔原有连接已变化");
         require(actual.state().equals(expected.state())&&actual.center().distance(expected.center())<1e-7&&actual.tangent().distance(expected.tangent())<1e-7&&actual.normal().distance(expected.normal())<1e-7,"既有轨道已变化，请重新读取端点约束");
     }

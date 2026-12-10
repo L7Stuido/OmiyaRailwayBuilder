@@ -1,5 +1,8 @@
 package cn.axiomroads.loft.rail;
 
+import com.simibubi.create.content.trains.track.ITrackBlock;
+import com.simibubi.create.content.trains.track.TrackBlock;
+import com.simibubi.create.content.trains.track.TrackShape;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
@@ -50,36 +53,39 @@ public record RailTemplate(String name,List<RailRequest.Seed> seeds,int width,in
         }
         for(var s:seeds)if(isStrut(s.state().getBlock()))require(connected.contains(s.pos()),"pole strut 缺少连接数据，请连同两端锚点一起复制");
     }
-    RailTemplate overhead(){
-        var devices=new ArrayList<RailRequest.Seed>();
+    RailTemplate longitudinal(){
         Boolean alongX=null;
         for(var part:seeds){
-            if(!(part.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock)){
-                devices.add(part);
-                continue;
-            }
+            if(!(part.state().getBlock() instanceof ITrackBlock))continue;
             var state=part.state();
-            if(!state.hasProperty(com.simibubi.create.content.trains.track.TrackBlock.SHAPE))continue;
-            var shape=state.getValue(com.simibubi.create.content.trains.track.TrackBlock.SHAPE);
-            require(shape==com.simibubi.create.content.trains.track.TrackShape.XO||shape==com.simibubi.create.content.trains.track.TrackShape.ZO,
-                "请使用东西向或南北向直轨作为网架参考轨");
-            boolean x=shape==com.simibubi.create.content.trains.track.TrackShape.XO;
-            require(alongX==null||alongX==x,"网架参考轨的方向需一致");
+            if(!state.hasProperty(TrackBlock.SHAPE))continue;
+            var shape=state.getValue(TrackBlock.SHAPE);
+            require(shape==TrackShape.XO||shape==TrackShape.ZO,
+                "请使用东西向或南北向直轨作为模板参考轨");
+            boolean x=shape==TrackShape.XO;
+            require(alongX==null||alongX==x,"模板参考轨的方向需一致");
             alongX=x;
         }
-        require(devices.stream().anyMatch(RailPortalSpan::contact),"网架缺少 CEE 接触网端子或 P&W 腕臂，请一并复制");
-        if(!Boolean.TRUE.equals(alongX))return new RailTemplate(name,devices,width,depth,struts,pawData,height);
+        if(!Boolean.TRUE.equals(alongX))return this;
         // Clockwise around Y: east becomes south, the longitudinal template axis.
         java.util.function.Function<BlockPos,BlockPos> rotate=at->new BlockPos(depth-1-at.getZ(),at.getY(),at.getX());
         var result=new ArrayList<RailRequest.Seed>();
-        for(var part:devices){
+        for(var part:seeds){
             var at=rotate.apply(part.pos());
             var state=RailPWConfig.isPW(part.state())?RailPW.rotate(part.state(),-Math.PI/2):part.state().rotate(net.minecraft.world.level.block.Rotation.CLOCKWISE_90);
-            result.add(new RailRequest.Seed(at.getX(),at.getY(),at.getZ(),state));
+            if(part.state().getBlock() instanceof ITrackBlock && state.hasProperty(TrackBlock.SHAPE))
+                state=state.setValue(TrackBlock.SHAPE,TrackShape.ZO);
+            result.add(new RailRequest.Seed(at.getX(),at.getY(),at.getZ(),state,part.offsetX(),part.offsetY()));
         }
         var configs=new LinkedHashMap<BlockPos,CompoundTag>();pawData.forEach((pos,tag)->configs.put(rotate.apply(pos),tag));
         var edges=struts.stream().map(edge->new Strut(rotate.apply(edge.from()),rotate.apply(edge.to()))).toList();
         return new RailTemplate(name,result,depth,width,edges,configs,height);
+    }
+    RailTemplate overhead(){
+        var normalized=longitudinal();
+        var devices=normalized.seeds.stream().filter(part->!(part.state().getBlock() instanceof ITrackBlock)).toList();
+        require(devices.stream().anyMatch(RailPortalSpan::contact),"模板缺少 CEE 接触网端子或 P&W 腕臂，请一并复制");
+        return new RailTemplate(name,devices,normalized.width,normalized.depth,normalized.struts,normalized.pawData,height);
     }
     RailTemplate civil(){
         var bed=seeds.stream().filter(seed->{
@@ -90,12 +96,12 @@ public record RailTemplate(String name,List<RailRequest.Seed> seeds,int width,in
         return new RailTemplate(name,bed,width,depth,List.of(),Map.of(),height,pivot);
     }
     boolean singleTrack(){
-        return seeds.stream().filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock)
+        return seeds.stream().filter(s->s.state().getBlock() instanceof ITrackBlock)
             .map(s->new BlockPos(s.x(),s.y(),0)).distinct().limit(2).count()==1;
     }
     RailTemplate onTrackAxis(){
         if(!singleTrack())return this;
-        var rail=seeds.stream().filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock).findFirst().orElseThrow();
+        var rail=seeds.stream().filter(s->s.state().getBlock() instanceof ITrackBlock).findFirst().orElseThrow();
         double axis=rail.x()+rail.offsetX();
         return pivot==axis?this:new RailTemplate(name,seeds,width,depth,struts,pawData,height,axis);
     }

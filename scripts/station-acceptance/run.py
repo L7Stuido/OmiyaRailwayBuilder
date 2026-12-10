@@ -3,7 +3,7 @@ from pathlib import Path
 import nbtlib as n
 sources=Path(__file__).resolve().parent
 project=sources.parent.parent
-version=sys.argv[1] if len(sys.argv)>1 else '43'
+version=sys.argv[1] if len(sys.argv)>1 else '44'
 qa='NetworkAcceptance' if int(version)>=39 else 'StationAcceptance'
 here=project/('build/alpha'+version+'-qa')
 here.mkdir(parents=True,exist_ok=True)
@@ -70,7 +70,8 @@ tpl.save(config/'rail-templates.nbt',gzipped=True)
 # Only its Base slot is copied into the isolated world.
 custom=os.environ.get('RAIL_QA_OFFSET_BASE') if int(version)>=42 else None
 if custom:
- n.File({'Base':n.load(custom)['Base']}).save(run/'offset-base.nbt',gzipped=True)
+ fixture=n.load(custom)
+ n.File({key:fixture[key] for key in ('Base','Pole') if key in fixture}).save(run/'offset-base.nbt',gzipped=True)
 if int(version)>=40:shutil.copyfile(sources/'asymmetric-track.snbt',run/'asymmetric-track.snbt')
 world_name='AcceptanceFull'+str(len(list((run/'saves').glob('AcceptanceFull*'))))
 if os.environ.get('ACL_RESUME'): world_name=os.environ['ACL_RESUME']

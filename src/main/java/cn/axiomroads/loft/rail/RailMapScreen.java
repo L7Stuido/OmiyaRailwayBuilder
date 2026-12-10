@@ -57,6 +57,7 @@ public final class RailMapScreen extends Screen {
     private final Map<Integer,NavigableMap<Double,RailAnchors.Anchor>> anchorCache=new HashMap<>();
     private int anchorRevision=-1,angleStep,dragFrame=-1;
     private boolean headingScrolled,dialOpen;
+    private int xaeroMix;
     private int baseK,deleteLane=-1;
     private List<List<V>> existingLines=List.of();
     private final RailMapTracks trackCache=new RailMapTracks();
@@ -94,6 +95,8 @@ public final class RailMapScreen extends Screen {
         var draft=initial.copy();
         if(draft.getList("PathPoints",Tag.TAG_COMPOUND).isEmpty()&&!draft.contains("RailExisting"))draft.putBoolean("RailTrackAxis",true);
         doc=new RailMapDocument(draft);doc.onGeometryChange(this::reconnect);tiles=new RailMapTiles();baseK=Math.floorMod(initial.getCompound(RailProject.KEY).getInt("BaseK"),256);
+        var project=initial.getCompound(RailProject.KEY);
+        xaeroMix=project.contains("XaeroMix")?Math.clamp(project.getInt("XaeroMix"),0,100):65;
         double[] limits;try{limits=host.bounds();}catch(RuntimeException ex){limits=new double[]{-3,3};}routeBounds=limits;
         var mc=Minecraft.getInstance();firstY=mc.player==null?64.5:Math.floor(mc.player.getY())+.5;
         var p=doc.state().points();if(!p.isEmpty()){firstY=p.getFirst().y();selected=p.size()>2?Math.clamp(initial.getInt("RailSelectedBend"),1,p.size()-2):0;}
@@ -123,11 +126,16 @@ public final class RailMapScreen extends Screen {
         button("勘测检查",16+toolW*2,7,toolW,()->apply(true));
         buildButton=button("施工",20+toolW*3,7,toolW,()->{if(applied!=doc.revision()){message="线路有未应用修改，请先点击勘测检查";return;}host.build();});
         button("施工撤销",24+toolW*4,7,toolW,host::undo);button("施工重做",28+toolW*5,7,toolW,host::redo);
-        int navW=(mapW-12)/4;
+        int mixWidth=Math.min(110,Math.max(65,mapW/5));
+        int navW=(mapW-mixWidth-16)/4;
         button("全工程",mapX,31,navW,this::fit);
         button("定位人",mapX+navW+4,31,navW,()->{if(minecraft.player!=null)view=new View(minecraft.player.getX(),minecraft.player.getZ(),view.scale());});
         button("三维总览",mapX+(navW+4)*2,31,navW,this::openScene);
         button("远处",mapX+(navW+4)*3,31,navW,()->tiles.refresh(visible,true));
+        addRenderableWidget(new AbstractSliderButton(mapX+(navW+4)*4,31,mixWidth,20,Component.literal("Xaero "+xaeroMix+"%"),xaeroMix/100d){
+            protected void updateMessage(){setMessage(Component.literal("Xaero "+Math.round(value*100)+"%"));}
+            protected void applyValue(){xaeroMix=(int)Math.round(value*100);}
+        });
         for(int i=0;i<6;i++){final int t=i;button(TABS[i],8+i*(panel-8)/6,34,(panel-12)/6,()->{tab=t;sidebarScroll=0;rebuild();});}
         radiusBox=null;sidebar=true;switch(tab){case 0->pointOptions();case 1->alignmentOptions();case 2->gradeOptions();case 3->fileOptions();case 4->bridgeOptions();default->laneOptions();}sidebar=false;
     }
@@ -190,7 +198,29 @@ public final class RailMapScreen extends Screen {
         RailPath.require(!(selected==0&&anchors.start()!=null||selected==points.size()-1&&anchors.end()!=null),
             "此端点已连接轨道。要移除整条连接，请在股道页删除这股");
         points.remove(selected);
-        change(doc.state().points(points));
+        var state=doc.state().points(points);
+        if(state.alignment().mode()==3){
+            int mask=state.alignment().straightMask();
+            int keep=(1<<Math.max(0,selected-1))-1;
+            int shifted=(mask>>1)&~keep;
+            if(selected>0&&selected<points.size()&&(mask&(1<<(selected-1)))==0)shifted&=~(1<<(selected-1));
+            var spec=RailAlignmentIO.save(state.alignment());
+            spec.putInt("StraightMask",(mask&keep|shifted)&((1<<Math.max(0,points.size()-1))-1));
+            state=state.alignment(RailAlignmentIO.load(spec));
+        }
+        try{
+            change(state);
+            message="已删除 P"+(selected+1);
+        }catch(IllegalArgumentException pending){
+            // Keep a free-point deletion editable even when another point or linked lane still needs repair.
+            var draft=settings();
+            var project=draft.getCompound(RailProject.KEY);
+            var unresolved=project.getCompound("PendingRebind");
+            unresolved.putBoolean(Integer.toString(doc.activeId()),true);project.put("PendingRebind",unresolved);
+            var repair=new RailMapDocument(draft);repair.change(state);
+            doc.switchRoute(repair.encode(tiles.dimension.toString()));selection.clear();moving=List.of();extendFrom=null;
+            message="点已删除，关联线路待修整 · "+pending.getMessage();
+        }
         selected=Math.min(selected,points.size()-1);
         rebuild();
     }
@@ -493,7 +523,7 @@ public final class RailMapScreen extends Screen {
         }
         var closest=nodeAt(x,y);
         var hit=pointAt(x,y);
-        var draftNode=hit==null||!Double.isFinite(hit.station())?null:resolve(hit);
+        var draftNode=branchNode(hit);
         if(draftNode!=null&&!(minecraft.level.getBlockState(draftNode.anchor().pos()).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock)){
             var anchor=draftNode.anchor();
             menuNode=new Junction(anchor.pos(),anchor.tangent());
@@ -542,7 +572,7 @@ public final class RailMapScreen extends Screen {
             String dir=track==null||track.getConnections().isEmpty()?"直轨":direction(track.getConnections().values().iterator().next().axes.getFirst());
             actions.put("Y "+pos.getY()+" · "+dir+" · "+(index+1)+"/"+candidates.size(),()->showNodeMenu(candidates,(index+1)%candidates.size(),x,y));
         }
-        if(plannedNodes.containsKey(pos)||historyNodes.contains(pos)||flex&&track.getConnections().size()==2){
+        if(plannedNodes.containsKey(pos)||historyNodes.contains(pos)||flex&&track.getConnections().size()>=2){
             actions.put("向左分岔",()->startBranch(node,1));actions.put("向右分岔",()->startBranch(node,-1));
         }
         if(minecraft.level.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock){
@@ -672,10 +702,12 @@ public final class RailMapScreen extends Screen {
     }
     private void openFile(CompoundTag tag){
         if(!tiles.dimension.toString().equals(tag.getString("RailDimension")))throw new IllegalArgumentException("线路文件维度不匹配");
+        var project=tag.getCompound(RailProject.KEY);
+        if(project.contains("XaeroMix"))xaeroMix=Math.clamp(project.getInt("XaeroMix"),0,100);
         historyNodes=Set.of();switchDraft(tag);message="已读取线路，应用后同步钢笔";
     }
     private void listFiles(){try{if(!Files.isDirectory(directory())){files=List.of();return;}try(var list=Files.list(directory())){files=list.map(p->p.getFileName().toString()).filter(s->s.endsWith(".snbt")).sorted().limit(128).map(s->s.substring(0,s.length()-5)).toList();}}catch(IOException e){message=e.getMessage();}}
-    private CompoundTag settings(){var tag=doc.encode(tiles.dimension.toString());tag.putInt("RailSelectedBend",Math.clamp(selected,1,14));return tag;}
+    private CompoundTag settings(){var tag=doc.encode(tiles.dimension.toString());tag.putInt("RailSelectedBend",Math.clamp(selected,1,14));var project=tag.getCompound(RailProject.KEY);project.putInt("XaeroMix",xaeroMix);tag.put(RailProject.KEY,project);return tag;}
     private boolean apply(boolean survey){updateGeometry(true);if(branchDrawing()&&doc.state().points().size()==1){message="请先在地图上点击支线第一点";return false;}if(survey&&path==null){message=geometryError;return false;}try{host.apply(settings(),survey);applied=doc.revision();message=survey?"已应用线路，等待勘测／检查反馈":"已将控制点和属性同步到 Axiom；施工错误可继续在三维修正";return true;}catch(RuntimeException e){message=e.getMessage();return false;}}
     private void updateGeometry(boolean force){if(!force&&(revision==doc.revision()||System.nanoTime()-lastGeometry<100_000_000))return;lastGeometry=System.nanoTime();revision=doc.revision();var current=settings();
         var project=current.getCompound(RailProject.KEY);
@@ -702,6 +734,13 @@ public final class RailMapScreen extends Screen {
         g.fill(0,0,width,height,0xff202124);g.fill(4,57,panel,height-42,new int[]{0xff293139,0xff302e39,0xff293530,0xff373229,0xff2e352c,0xff2a3039}[tab]);g.fill(mapX,mapY,mapX+mapW,mapY+mapH,0xff30312e);
         g.enableScissor(mapX,mapY,mapX+mapW,mapY+mapH);
         for(var key:visible){var tile=tiles.cache.get(key);if(tile==null)continue;var a=screen(key.originX(),key.originZ());int x=(int)Math.floor(a.x()),y=(int)Math.floor(a.z()),size=(int)Math.ceil(key.span()*view.scale())+1;g.blit(tile.texture,x,y,size,size,0,0,32,32,32,32);
+            var overlay=tiles.overlay(key);
+            if(xaeroMix>0&&overlay!=null){
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                g.setColor(1,1,1,xaeroMix/100f);
+                g.blit(overlay,x,y,size,size,0,0,32,32,32,32);
+                g.setColor(1,1,1,1);
+            }
             for(var c:tile.contours(contour)){var p=screen(key.originX()+c.x1(),key.originZ()+c.z1());var q=screen(key.originX()+c.x2(),key.originZ()+c.z2());line(g,p.x(),p.z(),q.x(),q.z(),c.height()%(contour*5)==0?0xffb7b797:0x887b896e,1);}
         }
         List<V> hoveredTrack=null;
@@ -857,6 +896,29 @@ public final class RailMapScreen extends Screen {
             }
         }
         return best;
+    }
+    private NodePick branchNode(RailMapPoint point){
+        if(point==null||!Double.isFinite(point.station()))return null;
+        var hit=resolve(point);
+        if(hit.anchor().junction())return hit;
+        // At a shared node the active branch end is drawn on top of its parent.
+        var draft=settings();
+        var route=RailProject.routes(draft).get(point.lane());
+        var links=draft.getCompound(RailProject.KEY);
+        var anchors=RailAnchors.load(route.getCompound("RailAnchors"));
+        for(boolean start:new boolean[]{true,false}){
+            var anchor=start?anchors.start():anchors.end();
+            if(anchor==null||!anchor.junction()||!anchor.pos().equals(hit.anchor().pos()))continue;
+            var parents=links.getCompound(start?"Parents":"EndParents");
+            var key=Integer.toString(point.lane());
+            if(!parents.contains(key))continue;
+            for(var candidate:handles.getOrDefault(parents.getInt(key),List.of())){
+                if(!Double.isFinite(candidate.station())||candidate.position().distance(point.position())>1e-5)continue;
+                var parent=resolve(candidate);
+                if(parent.anchor().junction()&&parent.anchor().pos().equals(anchor.pos()))return parent;
+            }
+        }
+        return hit;
     }
     private NodePick resolve(RailMapPoint point){
         if(point==null)return null;

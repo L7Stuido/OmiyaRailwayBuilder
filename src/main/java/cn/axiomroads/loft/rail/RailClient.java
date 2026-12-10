@@ -153,7 +153,7 @@ public final class RailClient {
     private RailTemplate clipboardBase(){
         if(Clipboard.INSTANCE.isEmpty()&&mapBase!=null)return mapBase;
         if(Clipboard.INSTANCE.isEmpty()&&savedBase!=null)return savedBase;
-        return RailClipboard.capture();
+        return RailClipboard.capture().longitudinal();
     }
     CompoundTag branchDraft(CompoundTag draft,RailAnchors.Anchor anchor,int turn){
         var template=draft.getBoolean("RailSeparatePoles")||draft.getBoolean("RailTerrainAdaptive")?savedBase:clipboardBase();
@@ -187,12 +187,12 @@ public final class RailClient {
             if(existing.active())ImGui.textWrapped("既有线补网 · "+existing.edges().size()+" 段，轨道只读。");
         }catch(IllegalArgumentException ex){feedback(ex.getMessage());}
     }
-    public void mapStart(){mapScene=null;mapBind();mapBase=previewState.request()!=null?previewState.request().base():savedBase;if(mapBase==null&&anchors.start()!=null)try{mapBase=RailClipboard.capture();}catch(RuntimeException ignored){}}
+    public void mapStart(){mapScene=null;mapBind();mapBase=previewState.request()!=null?previewState.request().base():savedBase;if(mapBase==null&&anchors.start()!=null)try{mapBase=RailClipboard.capture().longitudinal();}catch(RuntimeException ignored){}}
     public cn.axiomroads.loft.core.RailPath mapPath(CompoundTag tag){
         if(tag.contains("RailExisting"))return RailExistingRoute.load(tag.getList("RailExisting",10)).geometry();
         var s=RailMapDocument.decode(tag);var a=RailAnchors.load(tag.getCompound("RailAnchors"));
         if(!a.any()||s.alignment().mode()!=2&&s.alignment().mode()!=3)return s.path();
-        if(mapBase==null)try{mapBase=RailClipboard.capture();}catch(RuntimeException ignored){}
+        if(mapBase==null)try{mapBase=RailClipboard.capture().longitudinal();}catch(RuntimeException ignored){}
         require(mapBase!=null,"既有端点定线需要先准备轨基模板");
         return RailPlan.createPath(new RailRequest(s.points(),mapTemplateBase(tag),null,16,0,s.snap(),s.overrideGrade(),s.grade(),s.cant(),false,true,false).aligned(s.alignment()).anchored(a));
     }
@@ -383,6 +383,7 @@ public final class RailClient {
         var requests=new ArrayList<RailRequest>();var reader=new RailClient();reader.savedBase=savedBase;reader.savedPole=savedPole;reader.mapBase=mapBase;
         for(int id:ids){
             var tag=slots.get(id);require(tag!=null,"工程中没有路径 "+id);
+            require(!RailProject.pendingRebind(draft.getCompound(RailProject.KEY),id-1),"第 "+id+" 股的关联线路待修整，请调整控制点后再施工");
             reader.load(tag);require(!reader.terrainAdaptive,"路径 "+id+" 需按已保存的地形勘测单独施工");
             var controls=RailMapDocument.decode(tag).points();
             requests.add(civil?reader.civilRequest(controls):reader.requestFor(controls));
@@ -505,6 +506,7 @@ public final class RailClient {
     public void paste() {
         if(previewState.plan()==null||previewState.request()==null){feedback(previewError.isEmpty()?"没有有效铁路预览，请先放置至少两个控制点。":previewError);return;}
         if(previewState.plan().hasConflicts()){feedback("尚未施工："+previewState.plan().conflictMessage());return;}
+        if(RailProject.pendingRebind(project,project.getInt("Active"))){feedback("关联线路待修整，请调整控制点后再施工");return;}
         var linked=RailProject.connected(project);
         if(linked.size()>1){
             try{
@@ -728,10 +730,16 @@ public final class RailClient {
         loadTemplates();
         var input=fromBase?savedBase:RailClipboard.capture();
         require(input!=null,"轨基槽为空，请先在 Axiom 中复制模板");
+        if(fromBase&&slot.equals("Pole")&&input.seeds().stream().noneMatch(RailPortalSpan::contact)){
+            if(savedPole==null)throw new IllegalArgumentException("轨基里没有腕臂或端子。请复制网架，再点「保存剪贴板网架」");
+            var contacts=savedPole.seeds().stream().filter(RailPortalSpan::contact).count();
+            require(contacts>0,"已存轨基和网架都缺少腕臂或端子");
+            return status="轨基仅用于铺轨，已使用已保存网架（"+contacts+" 个腕臂或端子）";
+        }
         return saveTemplate(slot,input);
     }
     private String saveTemplate(String slot,RailTemplate source){
-        var template=source;
+        var template=slot.equals("Base")?source.longitudinal():source;
         if(slot.equals("Pole"))template=source.overhead();
         else require(source.seeds().stream().anyMatch(part->part.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock),"轨基需要至少一个轨道参考标记");
         if(List.of("Earthworks","Portal","Pier").contains(slot))RailTerrainWorks.validate(template);
@@ -742,7 +750,7 @@ public final class RailClient {
         return status="已保存"+templateLabel(slot.equals("Pole")?"网架":slot.equals("Base")?"轨基":slot,template);
     }
     private void setTemplate(String slot,RailTemplate t) {
-        switch(slot){case "Base"->savedBase=t;case "Pole"->savedPole=t;case "Bridge"->savedBridge=t;case "Tunnel"->savedTunnel=t;case "Earthworks"->savedEarthworks=t;case "Portal"->savedPortal=t;case "Pier"->savedPier=t;default->throw new IllegalArgumentException("未知模板槽位");}
+        switch(slot){case "Base"->savedBase=t==null?null:t.longitudinal();case "Pole"->savedPole=t;case "Bridge"->savedBridge=t;case "Tunnel"->savedTunnel=t;case "Earthworks"->savedEarthworks=t;case "Portal"->savedPortal=t;case "Pier"->savedPier=t;default->throw new IllegalArgumentException("未知模板槽位");}
     }
     private Map<String,RailTemplate> templateSlots() {
         var result=new LinkedHashMap<String,RailTemplate>();var slots=new RailTemplate[]{savedBase,savedPole,savedBridge,savedTunnel,savedEarthworks,savedPortal,savedPier};

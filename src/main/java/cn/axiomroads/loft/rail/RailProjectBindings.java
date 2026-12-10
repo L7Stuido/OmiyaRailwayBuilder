@@ -16,6 +16,9 @@ final class RailProjectBindings {
         var old=RailProject.routes(before);var routes=RailProject.routes(after);
         var starts=project.getCompound("Parents");var ends=project.getCompound("EndParents");
         var affected=new LinkedHashSet<>(roots);
+        var deferred=project.getCompound("PendingRebind");
+        for(int root:roots)for(int linked:RailProject.connected(project,root))
+            if(deferred.getBoolean(Integer.toString(linked)))affected.add(linked);
         boolean added;
         do{
             added=false;
@@ -25,13 +28,16 @@ final class RailProjectBindings {
             }
         }while(added);
         // Independent lanes can be drafted before a civil template has been saved.
-        affected.removeIf(id->RailProject.connected(project,id).size()==1);
+        affected.removeIf(id->{
+            if(RailProject.connected(project,id).size()>1)return false;
+            deferred.remove(Integer.toString(id));return true;
+        });
         if(affected.isEmpty())return after;
         var oldPlans=new HashMap<Integer,RailPlan>();
         var newPlans=new HashMap<Integer,RailPlan>();
         int editing=affected.iterator().next();
         try{
-            var occupied=new HashSet<BlockPos>();
+
             var pending=new LinkedHashSet<>(affected);
             while(!pending.isEmpty()){
                 int count=pending.size();
@@ -50,23 +56,37 @@ final class RailProjectBindings {
                         if(!legacy&&!links.contains(key))continue;
                         int parent=(legacy?starts:links).getInt(key);
                         if(!affected.contains(parent))continue;
-                        var prior=oldPlans.computeIfAbsent(parent,k->design.apply(old.get(k)));
-                        if(legacy&&!prior.nodes.containsKey(anchor.pos()))continue;
                         var updated=newPlans.get(parent);
-                        var previous=prior.designNodes().get(anchor.pos());
-                        require(previous!=null,"原连接节点已变化，请重选接点");
+                        var candidates=updated.designNodes();
+                        var unchanged=candidates.get(anchor.pos());
+                        boolean sameCenter=unchanged!=null&&unchanged.junction()==anchor.junction()&&unchanged.center().distance(anchor.center())<1e-6;
                         String field=first?"StartFractions":"EndFractions";
                         var fractions=project.getCompound(field);
-                        double fraction=fractions.contains(key)?fractions.getDouble(key):prior.nodeStations.get(anchor.pos())/prior.path.length();
-                        var replacement=updated.designNodes().values().stream().filter(candidate->candidate.junction()==anchor.junction())
-                            .min(Comparator.comparingDouble(candidate->Math.abs(updated.nodeStations.get(candidate.pos())/updated.path.length()-fraction))).orElseThrow(()->new IllegalArgumentException("此处没有可用的同类轨道节点"));
-                        var unchanged=updated.designNodes().get(anchor.pos());
-                        boolean sameCenter=unchanged!=null&&unchanged.junction()==anchor.junction()&&unchanged.center().distance(previous.center())<1e-6;
-                        if(sameCenter)replacement=unchanged;
-                        require(occupied.add(replacement.pos()),"两个接点落入同一轨道节点");
-                        if(previous.tangent().dot(anchor.tangent())<0)replacement=replacement.facing(replacement.tangent().mul(-1));
+                        RailAnchors.Anchor replacement;
+                        double fraction;
+                        if(sameCenter){
+                            replacement=unchanged.facing(anchor.tangent());
+                            fraction=updated.nodeStations.get(replacement.pos())/updated.path.length();
+                        }else{
+                            RailAnchors.Anchor previous=null;
+                            RailPlan prior=null;
+                            if(legacy||!fractions.contains(key)){
+                                try{prior=oldPlans.computeIfAbsent(parent,k->design.apply(old.get(k)));}
+                                catch(IllegalArgumentException invalidOldDraft){/* Repair using the saved anchor below. */}
+                                if(prior!=null)previous=prior.designNodes().get(anchor.pos());
+                                if(legacy&&previous==null)continue;
+                            }
+                            double station=fractions.contains(key)?fractions.getDouble(key):
+                                previous==null?Double.NaN:prior.nodeStations.get(anchor.pos())/prior.path.length();
+                            replacement=candidates.values().stream().filter(candidate->candidate.junction()==anchor.junction())
+                                .min(Comparator.comparingDouble(candidate->Double.isFinite(station)?
+                                    Math.abs(updated.nodeStations.get(candidate.pos())/updated.path.length()-station):candidate.center().distance(anchor.center())))
+                                .orElseThrow(()->new IllegalArgumentException("此处没有可用的同类轨道节点"));
+                            fraction=Double.isFinite(station)?station:updated.nodeStations.get(replacement.pos())/updated.path.length();
+                            replacement=replacement.facing(anchor.tangent());
+                        }
                         if(first)start=replacement;else end=replacement;
-                        fractions.putDouble(key,sameCenter?updated.nodeStations.get(replacement.pos())/updated.path.length():fraction);project.put(field,fractions);
+                        fractions.putDouble(key,fraction);project.put(field,fractions);
                         var points=settings.getList("PathPoints",Tag.TAG_COMPOUND);
                         if(!points.isEmpty()){
                             var pos=updated.path.at(updated.nodeStations.get(replacement.pos()));
@@ -100,6 +120,8 @@ final class RailProjectBindings {
                 }
                 if(allDrafts)RailBatch.compile(requests);
             }
+            for(int id:affected)deferred.remove(Integer.toString(id));
+            if(deferred.isEmpty())project.remove("PendingRebind");
             return after;
         }catch(IllegalArgumentException ex){
             highlight.accept(editing);

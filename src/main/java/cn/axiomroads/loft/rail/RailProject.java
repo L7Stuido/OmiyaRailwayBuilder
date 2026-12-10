@@ -98,7 +98,7 @@ final class RailProject {
         var entries=project.getList("Routes",Tag.TAG_COMPOUND);
         entries.removeIf(tag->removed.contains(((CompoundTag)tag).getInt("Id")));
         project.put("Routes",entries);
-        for(String field:List.of("Parents","EndParents","Surveys","StartFractions","EndFractions"))
+        for(String field:List.of("Parents","EndParents","Surveys","StartFractions","EndFractions","PendingRebind"))
             for(int id:removed)project.getCompound(field).remove(Integer.toString(id));
         project.putIntArray("Skipped",Arrays.stream(project.getIntArray("Skipped")).filter(id->!removed.contains(id)).toArray());
         project.putInt("Active",active);
@@ -143,6 +143,10 @@ final class RailProject {
     static void linkEnd(CompoundTag branch,int parent){
         var project=branch.getCompound(KEY);var links=project.getCompound("EndParents");
         links.putInt(Integer.toString(active(branch)),parent);project.put("EndParents",links);
+    }
+    static boolean pendingRebind(CompoundTag project,int id){
+        var pending=project.getCompound("PendingRebind");
+        return !pending.isEmpty()&&connected(project,id).stream().anyMatch(k->pending.getBoolean(Integer.toString(k)));
     }
     static SortedSet<Integer> connected(CompoundTag project){
         return connected(project,project.getInt("Active"));

@@ -14,7 +14,7 @@ class RailMapCompatibilityTest {
         ClassNode slider=null;
         for(var inner:screen.innerClasses)if(inner.name.startsWith(screen.name+"$")){
             var type=service.getClassNode(inner.name);
-            if(type.superName.endsWith("/AbstractSliderButton")){slider=type;break;}
+            if(type.superName.endsWith("/AbstractSliderButton")&&type.methods.stream().anyMatch(m->m.name.equals("applyValue")&&java.util.stream.StreamSupport.stream(m.instructions.spliterator(),false).anyMatch(i->i instanceof MethodInsnNode c&&c.name.equals("radius")))){slider=type;break;}
         }
         assertNotNull(slider);boolean screenHeight=false;
         for(var m:slider.methods)if(m.name.equals("<init>"))for(var i:m.instructions)if(i instanceof FieldInsnNode f&&f.getOpcode()==Opcodes.GETFIELD&&f.name.equals("height")) {

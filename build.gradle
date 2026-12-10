@@ -37,6 +37,11 @@ def extractCreate = tasks.register('extractCreateCompileApi', Sync) {
     from(zipTree(createJar)) { include 'META-INF/jarjar/*.jar' }
     into(layout.buildDirectory.dir('create-compile-api'))
 }
+def xaeroJar = fileTree(dir: gameMods, include: '*xaeroworldmap-neoforge*.jar').singleFile
+def extractXaero = tasks.register('extractXaeroCompileApi', Sync) {
+    from(zipTree(xaeroJar)) { include 'META-INF/jarjar/xaerolib-*.jar' }
+    into(layout.buildDirectory.dir('xaero-compile-api'))
+}
 dependencies {
     compileOnly files(sableJar, extractSable.map { fileTree(it.destinationDir) { include '**/*.jar' } })
     compileOnly files(createJar)
@@ -47,7 +52,7 @@ dependencies {
     compileOnly fileTree(dir: gameMods, include: '*struts-*.jar')
     compileOnly fileTree(dir: gameMods, include: '*copycats*.jar')
     compileOnly fileTree(dir: gameMods, includes: ['*pantographsandwires*.jar','*dragonlib*.jar','*architectury*.jar'])
-    compileOnly fileTree(dir: gameMods, include: '*xaeroworldmap-neoforge*.jar')
+    compileOnly files(xaeroJar, extractXaero.map { fileTree(it.destinationDir) { include '**/*.jar' } })
     def cachedKotlin = fileTree(dir: gradle.gradleUserHomeDir.toString() + '/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.0.21', include: '**/kotlin-stdlib-2.0.21.jar')
     compileOnly cachedKotlin.isEmpty() ? 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21' : files(cachedKotlin)
     compileOnly files(mappedAxiom)

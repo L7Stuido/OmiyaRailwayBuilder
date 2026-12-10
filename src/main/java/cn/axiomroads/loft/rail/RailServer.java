@@ -166,7 +166,11 @@ public final class RailServer {
             if(anchor.junction()) {
 
                 var old=((TrackBlockEntity)level.getBlockEntity(anchor.pos())).getConnections();
-                for(var curve:p.curves)if(curve.bePositions.getFirst().equals(anchor.pos()))require(!old.containsKey(curve.bePositions.getSecond()),"支线路径与正线重合，请从道岔起点转弯");
+                for(var curve:p.curves){
+                    var from=curve.bePositions.getFirst();var to=curve.bePositions.getSecond();
+                    if(from.equals(anchor.pos())||to.equals(anchor.pos()))
+                        require(!old.containsKey(from.equals(anchor.pos())?to:from),"这两个节点已由同一段轨道连接");
+                }
             }
             p.preservedTracks.put(anchor.pos(),Map.copyOf(((TrackBlockEntity)level.getBlockEntity(anchor.pos())).getConnections()));
         }

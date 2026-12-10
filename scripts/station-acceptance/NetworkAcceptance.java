@@ -16,6 +16,7 @@ import java.util.*;
 public class NetworkAcceptance {
  final Minecraft mc=Minecraft.getInstance();int step,delay=80;RailMapScreen screen;RailMapScreen.Host host;
  com.moulberry.axiom.tools.path.PathTool tool;
+ CompoundTag originalPole;
  RailPlan preview;BlockPos from,to;CompoundTag groupDraft;Set<BlockPos> tracked;
  void check(boolean b,String s){if(!b)throw new IllegalStateException(s);}
  public NetworkAcceptance(){NeoForge.EVENT_BUS.addListener(this::tick);NeoForge.EVENT_BUS.addListener(this::startFrame);NeoForge.EVENT_BUS.addListener(this::endFrame);}
@@ -46,8 +47,8 @@ public class NetworkAcceptance {
   region.dirtyAll();com.moulberry.axiom.clipboard.Clipboard.INSTANCE.setClipboard(region,nbt,List.of(),"SS43",0,false);
  }
  int offsetX=10,railHeight=1;
- void offsetClipboard()throws Exception{
-  if(Boolean.getBoolean("acl.qa.offsetBase")){
+ void offsetClipboard(boolean real)throws Exception{
+  if(real&&Boolean.getBoolean("acl.qa.offsetBase")){
    var sample=RailTemplate.load(NbtIo.readCompressed(java.nio.file.Path.of("offset-base.nbt"),NbtAccounter.unlimitedHeap()).getCompound("Base"));
    var rail=sample.seeds().stream().filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock).findFirst().orElseThrow();
    var region=new com.moulberry.axiom.render.regions.ChunkedBlockRegion();
@@ -59,8 +60,21 @@ public class NetworkAcceptance {
       .filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock).findFirst().orElseThrow();
   var region=new com.moulberry.axiom.render.regions.ChunkedBlockRegion();
   region.addBlockWithoutDirty(0,0,4,Blocks.ANDESITE.defaultBlockState());
-  region.addBlockWithoutDirty(19,0,0,Blocks.ANDESITE.defaultBlockState());region.addBlockWithoutDirty(19,1,0,track.state());
+  region.addBlockWithoutDirty(19,0,0,Blocks.ANDESITE.defaultBlockState());region.addBlockWithoutDirty(19,1,0,track.state().setValue(com.simibubi.create.content.trains.track.TrackBlock.SHAPE,com.simibubi.create.content.trains.track.TrackShape.ZO));
   region.dirtyAll();com.moulberry.axiom.clipboard.Clipboard.INSTANCE.setClipboard(region,new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>(),List.of(),"偏置轨基 20×5",0,false);
+ }
+ void copyOverhead(RailTemplate pole)throws Exception{
+  var region=new com.moulberry.axiom.render.regions.ChunkedBlockRegion();
+  for(var part:pole.seeds())region.addBlockWithoutDirty(part.x(),part.y(),part.z(),part.state());
+  var tags=new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<com.moulberry.axiom.world_modification.CompressedBlockEntity>();
+  for(var e:pole.pawData().entrySet())tags.put(e.getKey().asLong(),com.moulberry.axiom.world_modification.CompressedBlockEntity.compress(e.getValue(),new java.io.ByteArrayOutputStream()));
+  region.dirtyAll();com.moulberry.axiom.clipboard.Clipboard.INSTANCE.setClipboard(region,tags,List.of(),"SS43 独立网架",0,false);
+ }
+ void mix(int percent)throws Exception{
+  var slider=screen.children().stream().filter(e->e instanceof AbstractSliderButton w&&w.getMessage().getString().startsWith("Xaero ")).map(e->(AbstractSliderButton)e).findFirst().orElseThrow();
+  double x=slider.getX()+4+(slider.getWidth()-8)*percent/100.0;
+  screen.mouseClicked(x,slider.getY()+7,0);screen.mouseReleased(x,slider.getY()+7,0);
+  check((int)field("xaeroMix")==percent,"Xaero slider "+percent);
  }
  void select(double... coords)throws Exception{
   screen.keyPressed(341,0,2);
@@ -210,7 +224,7 @@ public class NetworkAcceptance {
  t.putBoolean("ConnectedLoftRail",true);t.putInt("ConnectedLoftShape",2);t.putInt("CurveType",4);t.putBoolean("RailSeparatePoles",true);t.putBoolean("RailWires",true);t.putBoolean("RailTerrainAdaptive",false);t.putBoolean("RailClearVegetation",false);t.putBoolean("RailRepair",false);t.putFloat("RailSpan",16);t.putInt("RailPoleHeight",0);
  var pts=new ListTag();for(int z:new int[]{20,100}){var p=new CompoundTag();p.putInt("X",524);p.putInt("Y",-59);p.putInt("Z",z);pts.add(p);}t.put("PathPoints",pts);tool.loadSettings(t);open();}
  case 2->{screen();view(529,60,2.35);click("网架");click("从已存轨基提取网架");checkTemplate();clipboard(false);click("保存剪贴板网架");checkTemplate();}
- case 3->{shot("01-saved-overhead");click("股道");clipboard(true);click("保存单线轨基");check(RailTemplate.load(disk().getCompound("Base")).seeds().size()==2,"single track template");step=30;}
+ case 3->{originalPole=disk().getCompound("Pole").copy();shot("01-saved-overhead");click("股道");clipboard(true);click("保存单线轨基");check(RailTemplate.load(disk().getCompound("Base")).seeds().size()==2,"single track template");step=30;}
  case 30->{step=4;shot("02-track-editor");click("平行复制");view(526,60,2.35);click("预览设计网架");check(field("draftOverhead") instanceof RailPlan planned&&!planned.pwWires.isEmpty(),"design wires "+field("message"));click("三维总览");delay=24;}
  case 4->{shot("03-network-preview");click("返回二维图");click("① 铺所选轨道及轨基");delay=100;}
  case 5->{check(host.feedback().contains("完成")||host.feedback().contains("已铺设"),"civil "+host.feedback()+" "+field("message"));tracked=new HashSet<>();for(int x=522;x<=532;x++)for(int y=-60;y<=-56;y++)for(int z=19;z<=101;z++){var at=new BlockPos(x,y,z);if(mc.level.getBlockEntity(at) instanceof TrackBlockEntity)tracked.add(at);}
@@ -222,11 +236,28 @@ public class NetworkAcceptance {
  check(preview.pwNodes.keySet().stream().allMatch(at->mc.level.getBlockEntity(at)!=null),"missing real PW network "+host.feedback());check(host.feedback().contains("完成")||host.feedback().contains("已铺设"),"build reply "+host.feedback());click("股道");removeFirst();check(draft().getCompound("RailProject").getList("Routes",10).isEmpty()&&draft().getCompound("RailProject").getCompound("Surveys").isEmpty(),"obsolete overhead survey");
  click("新建轨道");check(draft().getCompound("RailProject").getInt("Active")==0,"reuse freed lane ID");screen.onClose();delay=20;}
  case 10->{shot("06-built-overhead");camera(584,-43,20,0,22);var t=new CompoundTag();tool.writeSettings(t);t.remove("RailProject");t.remove("RailExisting");t.remove("RailSpanGroup");t.remove("RailAnchors");t.remove("PlayerPosX");t.remove("PlayerPosY");t.remove("PlayerPosZ");t.put("PathPoints",new ListTag());tool.loadSettings(t);open();delay=30;step=40;}
- case 40->{screen();offsetClipboard();click("保存单线轨基");var base=RailTemplate.load(disk().getCompound("Base"));
+ case 40->{screen();offsetClipboard(false);click("保存单线轨基");var base=RailTemplate.load(disk().getCompound("Base"));
   check(base.width()==20&&base.depth()==5,"offset clipboard");
   view(632,100,1.3);click("新建轨道");left(625.5,20.5);left(625.5,84.5);left(625.5,180.5);
   click("新建轨道");left(645.5,20.5);left(645.5,52.5);
-  legacyRailPick();click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+18,191,0);screen.mouseReleased(x+18,191,0);
+  legacyRailPick();
+  if(Boolean.getBoolean("acl.qa.offsetBase")){
+   offsetClipboard(true);click("保存单线轨基");base=RailTemplate.load(disk().getCompound("Base"));
+   check(base.width()==5&&base.depth()==20&&base.seeds().size()==161,"real XO bed dimensions "+base.width()+"x"+base.depth());
+   var rail=base.seeds().stream().filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock).findFirst().orElseThrow();
+   check(rail.x()==2&&rail.z()==0&&rail.state().getValue(com.simibubi.create.content.trains.track.TrackBlock.SHAPE)==com.simibubi.create.content.trains.track.TrackShape.ZO,"normalized reference rail");
+   click("网架");
+   var fixture=NbtIo.readCompressed(java.nio.file.Path.of("offset-base.nbt"),NbtAccounter.unlimitedHeap());
+   if(fixture.contains("Pole")){
+    var pole=RailTemplate.load(fixture.getCompound("Pole"));
+    copyOverhead(pole);
+    click("保存剪贴板网架");var reread=RailTemplate.load(disk().getCompound("Pole"));
+    check(reread.seeds().size()==pole.seeds().size()&&reread.pawData().equals(pole.pawData()),"SS43 overhead clipboard roundtrip");
+   }
+   var savedPole=disk().getCompound("Pole");click("从已存轨基提取网架");
+   check(field("message").toString().contains("已使用已保存网架")&&disk().getCompound("Pole").equals(savedPole),"existing pole fallback "+field("message"));click("股道");
+  }
+  click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+18,191,0);screen.mouseReleased(x+18,191,0);
   click("基准方向  K32");select(625.5,20.5,625.5,52.5,645.5,20.5);
   check(((Set<?>)field("selection")).size()==3,"three selected "+field("message"));
  }
@@ -267,14 +298,31 @@ public class NetworkAcceptance {
   check(draft().equals(stable)&&field("selected").equals(index)&&!field("message").toString().isBlank(),"Delete changed linked draft or selection");
   step=47;
  }
- case 47->{shot("23-reverse-connector");click("① 铺所选轨道及轨基");delay=120;step=44;
+ case 47->{shot("23-reverse-connector");click("编辑 1 股");view(632,100,1.3);
+  right(new BlockPos(625,-43,84));click("从此节点分岔");left(638.5,161.5);
+  check(draft().getCompound("RailProject").getInt("Active")==4,"second branch "+field("message"));
+  click("编辑 1 股");var before=draft();var broken=before.copy();var controls=broken.getList("PathPoints",10);
+  // Use a three-point parent with a fourth, over-steep free endpoint.
+  var tail=controls.getCompound(3);tail.putInt("Y",point(0,2).getY()+25);
+  loadDraft(broken);click("点");click("下一点");click("下一点");click("下一点");check((int)field("selected")==3,"select over-steep P4");click("删除");
+  check(draft().getList("PathPoints",10).size()==3,"repair over-steep P4 "+field("message"));
+  shortcut(90);check(draft().getList("PathPoints",10).getCompound(3).getInt("Y")==tail.getInt("Y"),"undo P4");
+  loadDraft(before);click("股道");click("编辑 4 股");click("① 铺所选轨道及轨基");delay=120;step=44;
  }
- case 44->{check(host.feedback().contains("4 条路径"),"offset civil "+host.feedback()+" "+field("message"));
-  for(int z:new int[]{84,180})check(mc.level.getBlockEntity(new BlockPos(625,point(0,0).getY()+railHeight,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==3,"offset junction "+z);
+ case 44->{check(host.feedback().contains("5 条路径"),"offset civil "+host.feedback()+" "+field("message"));
+  for(int z:new int[]{84,180})check(mc.level.getBlockEntity(new BlockPos(625,point(0,0).getY()+railHeight,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==(z==84?4:3),"shared junction "+z);
+  if(Boolean.getBoolean("acl.qa.offsetBase")){
+   var pos=point(0,0);for(int dx=-3;dx<=3;dx++){
+    var sample=new BlockPos(625+dx,pos.getY(),40);
+    check(mc.level.getBlockState(sample).is(Blocks.COBBLESTONE)==(Math.abs(dx)<=2),"actual ballast width at "+sample);
+   }
+  }
   checkBuiltConnector();System.out.println("ACL42 PASS offset P2, cross-lane endpoint, K32 axes, group undo and rollback "+host.feedback());
   shot("21-offset-turnouts");click("施工撤销");delay=60;
  }
- case 45->{removeFirst();removeFirst();clipboard(true);click("保存单线轨基");
+ case 45->{removeFirst();removeFirst();var original=RailTemplate.load(originalPole);
+  copyOverhead(original);
+  click("网架");click("保存剪贴板网架");click("股道");clipboard(true);click("保存单线轨基");
   click("基准方向  K32");int x=(int)field("panel")/2;screen.mouseClicked(x,199,0);screen.mouseReleased(x,199,0);click("基准方向  K00");step=11;}
  case 11->{screen();view(584,90,1.18);click("新建轨道");left(584.5,20.5);screen.keyPressed(340,0,1);var p=pt(584,80);screen.mouseScrolled(p.x(),p.z(),0,1);screen.mouseScrolled(p.x(),p.z(),0,-1);left(587.5,180.5);screen.keyReleased(340,0,0);check(draft().getList("PathPoints",10).size()==2&&draft().getList("PathPoints",10).getCompound(1).getInt("X")==584,"shift axis "+field("message"));
  click("平行复制");click("编辑 2 股");view(584,100,1.1);shiftDrag(589.5,180.5,590.5,180.5);check(draft().getList("PathPoints",10).getCompound(1).getInt("X")==590,"node drag");shiftDrag(590.5,180.5,589.5,180.5);view(585,100,1.1);click("编辑 1 股");}
@@ -307,7 +355,14 @@ public class NetworkAcceptance {
  click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+25,173,0);screen.mouseReleased(x+25,173,0);
  check(draft().getCompound("RailProject").getInt("BaseK")==64,"east dial");}
  case 19->{shot("12-direction-dial");removeFirst();camera(610,-27,200,0,36);restoreCurve();stationFixture();delay=100;}
- case 20->{view(609,250,2.3);measureFrames=true;delay=25;}
+ case 20->{view(609,250,2.3);mix(0);step=50;delay=80;}
+ case 50->{shot("24-xaero-0");mix(50);delay=20;}
+ case 51->{shot("25-xaero-50");mix(100);delay=20;}
+ case 52->{shot("26-xaero-100");
+  var tiles=field("tiles");var cached=tiles.getClass().getDeclaredMethod("overlay",RailMapGeometry.Key.class);cached.setAccessible(true);
+  int textures=0;for(var key:(List<?>)field("visible"))if(cached.invoke(tiles,key)!=null)textures++;
+  check(textures>0,"no Xaero surface color tiles");System.out.println("ACL44 PASS Xaero color tiles "+textures);
+  mix(65);measureFrames=true;delay=25;step=21;}
  case 21->{measureFrames=false;Collections.sort(mapFrames);check(mapFrames.size()>2,"render timing");
  System.out.printf(Locale.ROOT,"ACL41 RENDER n=%d p50=%.3fms p95=%.3fms%n",mapFrames.size(),mapFrames.get(mapFrames.size()/2)/1e6,mapFrames.get(mapFrames.size()*95/100)/1e6);
  benchMap();view(609,229,2.3);shot("13-existing-rails");view(585,215,12);step=32;delay=25;}
