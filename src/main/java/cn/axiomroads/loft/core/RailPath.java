@@ -66,6 +66,14 @@ public final class RailPath {
         var knots=new ArrayList<Integer>();
         if(spec.mode()==3){
             controls=alignLockedRuns(controls,spec);
+            var precise=new ArrayList<>(controls);
+            for(int i=0;i+1<controls.size();i++){
+                var shape=spec.spans().get(i);
+                if(shape==null)continue;
+                if(i!=0||entry==null)precise.set(i,controls.get(i).add(shape.startOffset()));
+                if(i+2!=controls.size()||exit==null)precise.set(i+1,controls.get(i+1).add(shape.endOffset()));
+            }
+            controls=precise;
             var dirs=new ArrayList<V>();
             for(int i=0;i<controls.size();i++){
                 var a=controls.get(Math.max(0,i-1));var b=controls.get(i);var c=controls.get(Math.min(i+1,controls.size()-1));
@@ -73,6 +81,8 @@ public final class RailPath {
                 boolean before=spec.straight(i-1),after=spec.straight(i);
                 require(!before||!after||prev.dot(next)>.999999,"两个锁角直段间需要曲线过渡");
                 var dir=before?prev:after?next:prev.add(next).unit();
+                if(spec.spans().containsKey(i))dir=spec.spans().get(i).knots().getFirst().tangent();
+                else if(spec.spans().containsKey(i-1))dir=spec.spans().get(i-1).knots().getLast().tangent();
                 dirs.add(i==0&&entry!=null?entry:i+1==controls.size()&&exit!=null?exit:dir);
             }
             samples.add(controls.getFirst());
@@ -80,11 +90,20 @@ public final class RailPath {
                 var a=controls.get(i-1);var b=controls.get(i);double length=a.distance(b);
                 require(length>=2,"相邻节点至少相距 2 格");
                 var cubic=List.of(a,a.add(dirs.get(i-1).mul(length/3)),b.sub(dirs.get(i).mul(length/3)),b);
-                int steps=Math.max(16,(int)Math.ceil(length*8));
-                for(int j=1;j<=steps;j++)samples.add(bezier(cubic,(double)j/steps));
+                var shape=spec.spans().get(i-1);
+                RailBiarc arcs=null;
+                if(shape==null&&controls.size()==2&&entry!=null&&exit!=null&&tightCubic(cubic))
+                    arcs=RailBiarc.fit(a,b,entry,exit);
+                double spanLength=shape!=null?Math.max(length,shape.length()):arcs!=null?arcs.first().length()+arcs.reverse().length():length;
+                int steps=Math.max(16,(int)Math.ceil(spanLength*8));
+                for(int j=1;j<=steps;j++){
+                    double u=(double)j/steps;
+                    samples.add(shape!=null?shape.at(a,b,u):arcs!=null?arcs.at(u):bezier(cubic,u));
+                }
                 if(i+1<controls.size())knots.add(samples.size()-1);
             }
-            firstDirection=entry;lastDirection=exit;
+            firstDirection=entry!=null?entry:spec.spans().containsKey(0)?dirs.getFirst():null;
+            lastDirection=exit!=null?exit:spec.spans().containsKey(controls.size()-2)?dirs.getLast():null;
         }
         int sampleCount=spec.mode()==3?samples.size():count+1;
         for(int i=0;i<sampleCount;i++) {
@@ -107,9 +126,22 @@ public final class RailPath {
         for(double s=.5;s<length()-.5;s+=.5) {
             V a=at(s).sub(at(s-.5)), b=at(s+.5).sub(at(s));
             double angle=Math.acos(Math.clamp((a.x*b.x+a.z*b.z)/(a.horizontal()*b.horizontal()),-1,1));
-            require(angle<.00001 || (a.horizontal()+b.horizontal())*.5/angle>=31.9,"曲率半径小于 32 格，请放缓曲线");
+            if(angle>=.00001){
+                double radius=(a.horizontal()+b.horizontal())*.5/angle;
+                if(radius<31.9)throw new IllegalArgumentException(String.format(Locale.ROOT,"里程 %.1f m 处曲率半径 %.1f m，小于 32 m",s,radius));
+            }
         }
         cantBreaks=autoCant?findCantBreaks():new double[0];
+    }
+    private static boolean tightCubic(List<V> p){
+        V a=p.get(1).sub(p.get(0)),b=p.get(2).sub(p.get(1)),c=p.get(3).sub(p.get(2));
+        for(int i=0;i<=32;i++){
+            double u=i/32d;
+            V first=a.lerp(b,u).lerp(b.lerp(c,u),u).mul(3);
+            V second=b.sub(a).lerp(c.sub(b),u).mul(6);
+            if(Math.abs(first.x*second.z-first.z*second.x)*32>Math.pow(first.horizontal(),3))return true;
+        }
+        return false;
     }
     // The Axiom gizmos store voxel centres. Recover a common straight through rounded interior points.
     private static List<V> alignLockedRuns(List<V> controls,RailAlignment.Spec spec){

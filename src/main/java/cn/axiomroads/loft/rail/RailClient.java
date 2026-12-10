@@ -893,7 +893,7 @@ public final class RailClient {
         pierEmbed[0]=t.contains("RailPierEmbed")?Math.clamp(t.getInt("RailPierEmbed"),0,64):2;
 
         clearVegetation=t.getBoolean("RailClearVegetation");vegetationMargin[0]=t.contains("RailVegetationMargin")?Math.clamp(t.getInt("RailVegetationMargin"),0,8):2;vegetationAbove[0]=t.contains("RailVegetationAbove")?Math.clamp(t.getInt("RailVegetationAbove"),0,32):8;
-        if(t.contains("RailAnchors"))try{anchors=RailAnchors.load(t.getCompound("RailAnchors"));}catch(IllegalArgumentException ex){anchors=RailAnchors.NONE;}
+        try{anchors=RailAnchors.load(t.getCompound("RailAnchors"));}catch(IllegalArgumentException ex){anchors=RailAnchors.NONE;}
         if(t.contains("RailAlignment"))try{alignment.load(RailAlignmentIO.load(t.getCompound("RailAlignment")));}catch(IllegalArgumentException ex){status="保存的定线设置无效："+ex.getMessage();}
         if(t.contains("RailPavingCenter"))try {
             var lookup=net.minecraft.core.registries.BuiltInRegistries.BLOCK.asLookup();

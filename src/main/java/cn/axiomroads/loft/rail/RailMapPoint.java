@@ -73,7 +73,27 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
                 int low=(1<<index)-1;
                 mask=(mask&low)|((mask&~low)<<1)|((mask&(1<<(index-1)))<<1);
             }
-            var alignment=RailAlignmentIO.save(spec.mode()==3?spec:RailAlignment.Spec.nodes(0));
+            var edited=spec.mode()==3?spec:RailAlignment.Spec.nodes(0);
+            if(!spec.spans().isEmpty()){
+                var breaks=new TreeSet<>(knots);
+                inserted.forEach(p->breaks.add(p.station));
+                var stops=List.copyOf(breaks);
+                var spans=new HashMap<Integer,cn.axiomroads.loft.core.RailCurveSpan>();
+                int source=0;
+                for(int i=0;i+1<stops.size();i++){
+                    double from=stops.get(i),to=stops.get(i+1);
+                    while(source+1<knots.size()-1&&knots.get(source+1)<=from)source++;
+                    var shape=spec.spans().get(source);if(shape==null)continue;
+                    if(from==knots.get(source)&&to==knots.get(source+1)){spans.put(i,shape);continue;}
+                    V first=penCenter(points.getCompound(i)),last=penCenter(points.getCompound(i+1));
+                    if(route.contains(RailLaneLevel.Y)){
+                        first=new V(first.x(),path.at(from).y(),first.z());last=new V(last.x(),path.at(to).y(),last.z());
+                    }
+                    spans.put(i,cn.axiomroads.loft.core.RailCurveSpan.capture(path,from,to,first,last));
+                }
+                edited=edited.withSpans(spans);
+            }
+            var alignment=RailAlignmentIO.save(edited);
             alignment.putInt("StraightMask",mask);
             route.put("RailAlignment",alignment);
         }
@@ -83,4 +103,5 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
         }
         return selection.stream().map(indices::get).toList();
     }
+    private static V penCenter(CompoundTag tag){return new V(tag.getInt("X")+.5,tag.getInt("Y")+.5,tag.getInt("Z")+.5);}
 }

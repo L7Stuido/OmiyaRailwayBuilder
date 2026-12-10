@@ -6,6 +6,18 @@ import cn.axiomroads.loft.core.RailPath.V;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RailPathTest {
+    @Test void shortParallelCrossoverUsesAvailableRadiusInBothDirections(){
+        var a=new V(0,64,0);var b=new V(8,64,32);var heading=new V(0,0,1);
+        var forward=new RailPath(List.of(a,b),false,0,RailAlignment.Spec.nodes(0),null,heading,heading);
+        var back=new RailPath(List.of(b,a),false,0,RailAlignment.Spec.nodes(0),null,heading.mul(-1),heading.mul(-1));
+        // Each arc has R=(32²+8²)/(4*8)=34. The default cubic falls below R32 at the ends.
+        for(int i=0;i<=32;i++)assertTrue(forward.at(forward.length()*i/32).distance(back.at(back.length()*(32-i)/32))<1e-6);
+        var captured=RailCurveSpan.capture(forward,0,forward.length(),a,b);
+        var offset=new V(37,0,-19);
+        var placed=new RailPath(List.of(a.add(offset),b.add(offset)),false,0,RailAlignment.Spec.nodes(0).withSpans(java.util.Map.of(0,captured)));
+        for(int i=0;i<=128;i++)assertTrue(placed.at(placed.length()*i/128).distance(forward.at(forward.length()*i/128).add(offset))<.001);
+        assertThrows(IllegalArgumentException.class,()->new RailPath(List.of(a,new V(8,64,24)),false,0,RailAlignment.Spec.nodes(0),null,heading,heading));
+    }
     private static RailAlignment.Spec automatic(double ramp) {
         return new RailAlignment.Spec(0,List.of(),300,0,0,false,List.of(),List.of(),true,ramp);
     }

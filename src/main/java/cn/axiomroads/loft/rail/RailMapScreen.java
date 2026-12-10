@@ -52,6 +52,9 @@ public final class RailMapScreen extends Screen {
     private Map<Integer,List<V>> inactiveLines=Map.of();
     private final Map<Integer,List<RailMapPoint>> handles=new TreeMap<>();
     private final LinkedHashSet<RailMapPoint> selection=new LinkedHashSet<>();
+    private List<CompoundTag> copiedSections=List.of();
+    private V copyOrigin;
+    private double pointerX,pointerY;
     private List<RailMapPoint> moving=List.of();
     private boolean leftAltHeld;
     private final Map<Integer,NavigableMap<Double,RailAnchors.Anchor>> anchorCache=new HashMap<>();
@@ -239,11 +242,21 @@ public final class RailMapScreen extends Screen {
     private void editPoint(Double x,Double y,Double z){var points=new ArrayList<>(doc.state().points());if(selected<0||selected>=points.size())return;var p=points.get(selected);points.set(selected,RailMapDocument.grid(x==null?p.x():x,y==null?p.y():y,z==null?p.z():z));change(doc.state().points(points));}
     private void deletePoint(){
         if(branchDrawing())return;
+        updateGeometry(true);
         var points=new ArrayList<>(doc.state().points());
         if(selected<0||selected>=points.size())return;
         var anchors=RailAnchors.load(settings().getCompound("RailAnchors"));
         RailPath.require(!(selected==0&&anchors.start()!=null||selected==points.size()-1&&anchors.end()!=null),
             "此端点已连接轨道。要移除整条连接，请在股道页删除这股");
+        if(path!=null&&doc.state().alignment().mode()==3&&(selected==0||selected==points.size()-1)){
+            var stops=path.trackStations();
+            if(stops.size()>2){
+                boolean first=selected==0;
+                var shortened=RailMapSection.extract(settings(),path,first?stops.get(1):0,first?path.length():stops.get(stops.size()-2));
+                change(shortened);selected=first?0:shortened.points().size()-1;
+                drawing=true;message="已截短到相邻轨道节点";rebuild();return;
+            }
+        }
         points.remove(selected);
         var state=doc.state().points(points);
         if(state.alignment().mode()==3){
@@ -550,24 +563,21 @@ public final class RailMapScreen extends Screen {
         if(selection.size()==2){
             int left=Math.clamp((int)x,mapX,mapX+mapW-110),top=Math.clamp((int)y,mapY,mapY+mapH-20);
             var pair=List.copyOf(selection);
-            var a=resolve(pair.getFirst());var b=resolve(pair.getLast());
+            var a=branchNode(pair.getFirst());var b=branchNode(pair.getLast());
             var direction=b.anchor().center().sub(a.anchor().center());
-            NodePick receiving=null;
-            if(a.lane()!=b.lane()&&!a.anchor().junction()&&!b.anchor().junction()&&a.anchor().tangent().dot(b.anchor().tangent())>0){
-                if(a.anchor().tangent().dot(direction)<0)receiving=a;
-                else if(b.anchor().tangent().dot(direction)>0)receiving=b;
-            }
-            var receiver=receiving;
-            if(receiver!=null)message="建立连接将沿第 "+(receiver.lane()+1)+" 股向外续铺约 32 格，使原端点成为道岔";
+            boolean extendA=a.lane()!=b.lane()&&!a.anchor().junction()&&a.anchor().tangent().dot(direction)<0;
+            boolean extendB=a.lane()!=b.lane()&&!b.anchor().junction()&&b.anchor().tangent().dot(direction)>0;
+            if(extendA||extendB)message="建立连接将沿第 "+((extendA?a:b).lane()+1)+" 股"+(extendA&&extendB?"及另一端":"")+"向外续铺约 32 格，使原端点成为道岔";
             contextButtons.add(button("建立连接",left,top,110,()->{
                 closeMenu();
                 var project=settings();
-                var first=resolve(pair.getFirst());var second=resolve(pair.getLast());
-                if(receiver!=null){
+                var first=a;var second=b;
+                if(extendA||extendB){
                     var next=project.copy();
-                    var through=extendReceivingEnd(next,receiver);
-                    RailProjectBindings.update(project,next,Set.of(receiver.lane()),host::civilDesign,id->invalidLane=id);
-                    if(receiver==a)first=through;else second=through;
+                    var extended=new HashSet<Integer>();
+                    if(extendA){first=extendReceivingEnd(next,a);extended.add(a.lane());}
+                    if(extendB){second=extendReceivingEnd(next,b);extended.add(b.lane());}
+                    RailProjectBindings.update(project,next,extended,host::civilDesign,id->invalidLane=id);
                     project=next;
                 }
                 connection(project,first,second,second.anchor().center());
@@ -962,7 +972,7 @@ public final class RailMapScreen extends Screen {
         RailMapPoint best=null;double nearest=8;
         for(var lane:handles.values())for(var point:lane){
             double d=distance(x,y,point.position());
-            if(d<nearest||d==nearest&&point.lane()==doc.activeId()){
+            if(d<8&&(best==null||d<nearest-.15||Math.abs(d-nearest)<=.15&&point.lane()==doc.activeId()&&best.lane()!=doc.activeId())){
                 nearest=d;best=point;
             }
         }
@@ -1011,6 +1021,45 @@ public final class RailMapScreen extends Screen {
         boolean constrained=leftAltHeld||com.mojang.blaze3d.platform.InputConstants.isKeyDown(minecraft.getWindow().getWindow(),GLFW.GLFW_KEY_LEFT_ALT);
         return RailMapPoint.displacement((x-rightX)/view.scale(),(y-rightY)/view.scale(),baseK,constrained);
     }
+    private void copySections(){
+        RailPath.require(!selection.isEmpty(),"请先 Ctrl 选择要复制的节点");
+        var routes=RailProject.routes(settings());
+        var groups=new LinkedHashMap<Integer,List<RailMapPoint>>();
+        for(var point:selection)groups.computeIfAbsent(point.lane(),id->new ArrayList<>()).add(point);
+        var copied=new ArrayList<CompoundTag>();
+        for(var group:groups.entrySet()){
+            var route=routes.get(group.getKey());
+            var picks=group.getValue();
+            var state=RailMapDocument.decode(route);
+            if(state.points().size()>1){
+                var source=host.path(route);
+                var stations=picks.stream().mapToDouble(RailMapPoint::station).summaryStatistics();
+                RailPath.require(Double.isFinite(stations.getMin()),"请选择位于路径上的轨道节点");
+                state=RailMapSection.extract(route,source,stations.getMin(),stations.getMax(),picks.stream().map(RailMapPoint::station).toList());
+            }
+            copied.add(RailMapSection.detached(route,state));
+        }
+        copiedSections=List.copyOf(copied);copyOrigin=selection.getFirst().position();
+        message="已复制 "+copied.size()+" 股 · 将鼠标移到目标位置，Ctrl+V 粘贴";
+    }
+    private void pasteSections(){
+        RailPath.require(!copiedSections.isEmpty(),"请先 Ctrl+C 复制路径");
+        RailPath.require(inside(pointerX,pointerY),"请将鼠标移到地图上的粘贴位置");
+        var target=view.world(pointerX-mapX,pointerY-mapY,mapW,mapH);
+        int dx=(int)(Math.floor(target.x())-Math.floor(copyOrigin.x())),dz=(int)(Math.floor(target.z())-Math.floor(copyOrigin.z()));
+        var next=settings();var projectLevel=defaultLaneLevel(next);
+        for(var saved:copiedSections){
+            if(!next.getList("PathPoints",Tag.TAG_COMPOUND).isEmpty()||next.contains("RailExisting"))next=RailProject.slot(next,0,true);
+            var copy=saved.copy();copy.put(RailProject.KEY,next.getCompound(RailProject.KEY));next=copy;
+            for(var tag:copy.getList("PathPoints",Tag.TAG_COMPOUND)){
+                var p=(CompoundTag)tag;p.putInt("X",p.getInt("X")+dx);p.putInt("Z",p.getInt("Z")+dz);
+            }
+            if(projectLevel!=null&&copy.contains(RailLaneLevel.Y))RailLaneLevel.set(copy,projectLevel,host.axis(copy));
+            if(RailMapDocument.decode(copy).points().size()>1)host.path(copy).trackStations();
+        }
+        keepView(next);message="已粘贴 "+copiedSections.size()+" 股 · Ctrl+Z 撤销";
+    }
+    @Override public void mouseMoved(double x,double y){pointerX=x;pointerY=y;super.mouseMoved(x,y);}
     private void finishMove(V delta){
         if(delta.x()==0&&delta.z()==0)return;
         var before=settings();var next=before.copy();
@@ -1106,7 +1155,13 @@ public final class RailMapScreen extends Screen {
         var point=new CompoundTag();
         point.putInt("X",(int)Math.floor(outside.x()));point.putInt("Y",(int)Math.floor(outside.y()));point.putInt("Z",(int)Math.floor(outside.z()));
         controls.add(start?0:controls.size(),point);
-        var alignment=RailAlignmentIO.save(state.alignment().mode()==3?state.alignment():RailAlignment.Spec.nodes(0));
+        var updatedSpec=state.alignment().mode()==3?state.alignment():RailAlignment.Spec.nodes(0);
+        if(start&&!updatedSpec.spans().isEmpty()){
+            var shifted=new HashMap<Integer,RailCurveSpan>();
+            updatedSpec.spans().forEach((index,shape)->shifted.put(index+1,shape));
+            updatedSpec=updatedSpec.withSpans(shifted);
+        }
+        var alignment=RailAlignmentIO.save(updatedSpec);
         if(start)alignment.putInt("StraightMask",state.alignment().straightMask()<<1);
         route.put("RailAlignment",alignment);
         var design=host.civilDesign(route);
@@ -1169,6 +1224,7 @@ public final class RailMapScreen extends Screen {
         setFrame(group,frameIndex,new RailSpanGroup.Frame(base.split(),base.foot()+side,base.width(),base.along()+along));
     }
     @Override public boolean mouseClicked(double x,double y,int button){
+        pointerX=x;pointerY=y;
         if(scene)return super.mouseClicked(x,y,button);
         if(button==0&&overDial(x,y)){setBase((int)Math.round(Math.atan2(x-panel/2,y-173+sidebarScroll)*128/Math.PI));return true;}
         if(!contextButtons.isEmpty()){
@@ -1194,7 +1250,7 @@ public final class RailMapScreen extends Screen {
                 if(pick==null)throw new IllegalArgumentException("请 Ctrl 点击控制点或彩色节点");
                 extendFrom=null;
                 if(!selection.remove(pick))selection.add(pick);
-                message="已选 "+selection.size()+" 点"+(selection.size()==2?" · 右键建立连接":"")+" · Shift 右拖移动";
+                message="已选 "+selection.size()+" 点"+(selection.size()==2?" · 右键建立连接":"")+" · Ctrl+C 复制 · Shift 右拖移动";
             }catch(IllegalArgumentException ex){message=ex.getMessage();}
             return true;
         }
@@ -1283,7 +1339,15 @@ public final class RailMapScreen extends Screen {
         if(key==GLFW.GLFW_KEY_LEFT_SHIFT||key==GLFW.GLFW_KEY_RIGHT_SHIFT)shiftHeld=true;
         if(key==GLFW.GLFW_KEY_LEFT_CONTROL||key==GLFW.GLFW_KEY_RIGHT_CONTROL)ctrlHeld=true;
         if(deleteLane>=0&&key==GLFW.GLFW_KEY_ESCAPE){deleteLane=-1;message="";rebuild();return true;}if(!contextButtons.isEmpty()&&key==GLFW.GLFW_KEY_ESCAPE){closeMenu();return true;}if(!selection.isEmpty()&&key==GLFW.GLFW_KEY_ESCAPE){selection.clear();moving=List.of();message="";return true;}if(getFocused() instanceof EditBox)return super.keyPressed(key,scan,modifiers);if(key==GLFW.GLFW_KEY_DELETE){
-            try{deletePoint();}catch(IllegalArgumentException ex){message=ex.getMessage();}
+            try{
+                if(selection.size()==1&&selection.getFirst().control()>=0){
+                    var pick=selection.getFirst();activate(pick.lane());selected=pick.control();
+                }
+                deletePoint();
+            }catch(IllegalArgumentException ex){message=ex.getMessage();}
+            return true;
+        }if(!scene&&ctrl()&&(key==GLFW.GLFW_KEY_C||key==GLFW.GLFW_KEY_V)){
+            try{if(key==GLFW.GLFW_KEY_C)copySections();else pasteSections();}catch(IllegalArgumentException ex){message=ex.getMessage();}
             return true;
         }if(ctrl()&&key==GLFW.GLFW_KEY_Z){restoreEdit(false);return true;}if(ctrl()&&key==GLFW.GLFW_KEY_Y){restoreEdit(true);return true;}if(hasAltDown()&&key==GLFW.GLFW_KEY_D){
             try{change(doc.state().points(List.of()));selected=-1;rebuild();}catch(IllegalArgumentException ex){message=ex.getMessage();}

@@ -12,7 +12,18 @@ public final class RailMapDocument {
     public record State(List<V> points,RailAlignment.Spec alignment,double grade,double cant,boolean overrideGrade,boolean snap) {
         public State {points=List.copyOf(points);require(points.size()<=16,"最多 16 个钢笔点");for(var p:points)require(p.finite()&&Math.abs(p.x())<=30_000_000&&Math.abs(p.z())<=30_000_000&&Math.abs(p.y())<32767,"路径坐标无效");require(Double.isFinite(grade)&&Math.abs(grade)<=70&&Double.isFinite(cant)&&Math.abs(cant)<=15,"坡度／超高超出范围");}
         public RailPath path(){return new RailPath(points,overrideGrade,grade,alignment);}
-        public State points(List<V> p){return new State(p,alignment,grade,cant,overrideGrade,snap);}
+        public State points(List<V> p){
+            var spec=alignment;
+            if(p.size()!=points.size()&&!spec.spans().isEmpty()){
+                var spans=new HashMap<Integer,cn.axiomroads.loft.core.RailCurveSpan>();
+                for(int i=0;i+1<p.size();i++){
+                    int old=points.indexOf(p.get(i));
+                    if(spec.spans().containsKey(old)&&old+1<points.size()&&points.get(old+1).equals(p.get(i+1)))spans.put(i,spec.spans().get(old));
+                }
+                spec=spec.withSpans(spans);
+            }
+            return new State(p,spec,grade,cant,overrideGrade,snap);
+        }
         public State alignment(RailAlignment.Spec s){return new State(points,s,grade,cant,overrideGrade,snap);}
     }
     private CompoundTag settings;

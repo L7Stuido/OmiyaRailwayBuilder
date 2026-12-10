@@ -17,6 +17,11 @@ public class NetworkAcceptance {
  final Minecraft mc=Minecraft.getInstance();int step,delay=80;RailMapScreen screen;RailMapScreen.Host host;
  com.moulberry.axiom.tools.path.PathTool tool;
  CompoundTag originalPole;
+ CompoundTag beforeSectionTest;
+ RailAnchors builtEnds;
+ void pasteAt(double x,double z)throws Exception{
+  var cursor=pt(x,z);screen.mouseMoved(cursor.x(),cursor.z());shortcut(86);
+ }
  RailPlan preview;BlockPos from,to;CompoundTag groupDraft;Set<BlockPos> tracked;
  void check(boolean b,String s){if(!b)throw new IllegalStateException(s);}
  public NetworkAcceptance(){NeoForge.EVENT_BUS.addListener(this::tick);NeoForge.EVENT_BUS.addListener(this::startFrame);NeoForge.EVENT_BUS.addListener(this::endFrame);}
@@ -339,8 +344,48 @@ public class NetworkAcceptance {
   }
   System.out.println("ACL45 PASS P1 surface -55, native rail -54, five paths");
   checkBuiltConnector();System.out.println("ACL42 PASS offset P2, cross-lane endpoint, K32 axes, group undo and rollback "+host.feedback());
-  shot("21-offset-turnouts");click("施工撤销");delay=60;
+  shot("21-offset-turnouts");click("施工撤销");delay=60;step=60;
  }
+ case 60->{
+  beforeSectionTest=draft();var empty=draft();empty.remove("RailProject");empty.remove("RailAnchors");empty.remove("RailExisting");empty.remove("RailLaneY");
+  empty.put("PathPoints",new ListTag());loadDraft(empty);click("股道");view(594,91,2.1);
+  click("新建轨道");left(580.5,24.5);left(604.5,144.5);
+  click("新建轨道");left(572.5,24.5);left(596.5,144.5);
+  click("编辑 1 股");view(594,91,2.1);left(604.5,144.5);screen.keyPressed(261,0,0);
+  var cropped=host.path(lane(0));var tip=cropped.at(cropped.length());
+  check(Math.hypot(tip.x()-598.5,tip.z()-114.5)<.001,"automatic node becomes endpoint "+tip+" "+field("message"));
+  shortcut(90);check(point(0,1).getZ()==144,"undo trim");shortcut(89);view(594,91,2.1);
+ }
+ case 61->{shot("30-trim-end");select(586.5,54.5,598.5,114.5,578.5,54.5,590.5,114.5);
+  shortcut(67);pasteAt(630.5,54.5);
+  check(draft().getCompound("RailProject").getList("Routes",10).size()==3,"two pasted lanes "+field("message"));
+  var first=host.path(lane(2));var other=host.path(lane(3));check(Math.abs(first.at(0).x()-630.5)<.001&&Math.abs(other.at(0).x()-622.5)<.001,"copied selected span and relative separation");
+  shortcut(90);check(draft().getCompound("RailProject").getList("Routes",10).size()==1,"one undo for paste");view(594,91,2.1);
+  select(584.5,84.5,598.5,114.5);right(new BlockPos(591,-54,100));click("建立连接");
+  check(draft().getCompound("RailAnchors").contains("End"),"interior to inward terminal "+field("message"));
+  shortcut(90);view(594,91,2.1);select(598.5,114.5,584.5,84.5);right(new BlockPos(591,-54,100));click("建立连接");
+  check(draft().getCompound("RailAnchors").contains("End"),"reversed selection "+field("message"));
+  builtEnds=RailAnchors.load(draft().getCompound("RailAnchors"));
+  view(600,102,3.2);select(598.5,114.5,584.5,84.5);
+  System.out.println("ACL46 selected crossover "+field("selection"));
+  shortcut(67);pasteAt(628.5,114.5);
+  check(draft().getCompound("RailProject").getInt("Active")==3&&lane(3).getList("PathPoints",10).size()==2,"one curved section pasted "+field("message"));
+  var original=host.path(lane(2));var copy=host.path(lane(3));double worst=0;
+  for(int i=0;i<=200;i++)worst=Math.max(worst,copy.at(copy.length()*i/200).distance(original.at(original.length()*i/200).add(new RailPath.V(30,0,0))));
+  check(worst<.015,"crossover copy drift "+worst);
+  System.out.println("ACL46 copied crossover maximum error "+worst);
+ }
+ case 62->{shot("31-pasted-crossover");view(593,91,2.1);click("新建轨道");left(564.5,24.5);left(588.5,144.5);
+  click("编辑 2 股");view(593,91,2.1);select(570.5,54.5,584.5,84.5);right(new BlockPos(578,-59,70));click("建立连接");
+  check(draft().getCompound("RailProject").getInt("Active")==5,"second diagonal crossover "+field("message"));click("全工程");
+  click("① 铺所选轨道及轨基");delay=130;}
+ case 63->{check(host.feedback().contains("6 条路径"),"crossover/copy construction "+host.feedback()+" "+field("message"));
+  for(var anchor:List.of(builtEnds.start(),builtEnds.end()))check(mc.level.getBlockEntity(anchor.pos()) instanceof TrackBlockEntity node&&node.getConnections().size()==(anchor.pos().getX()==584?4:3),"native crossover junction "+anchor.pos());
+  var second=RailAnchors.load(lane(5).getCompound("RailAnchors"));
+  check(mc.level.getBlockEntity(second.start().pos()) instanceof TrackBlockEntity third&&third.getConnections().size()==3,"other outer turnout");
+  for(var edge:host.civilDesign(lane(3)).curves)check(((TrackBlockEntity)mc.level.getBlockEntity(edge.bePositions.getFirst())).getConnections().containsKey(edge.bePositions.getSecond()),"pasted curve built");
+  System.out.println("ACL46 PASS trimmed, copied, two selection orders, 3/4/3 native turnout connections: "+host.feedback());shot("32-built-crossover");click("施工撤销");delay=60;}
+ case 64->{loadDraft(beforeSectionTest);step=45;}
  case 45->{removeFirst();removeFirst();var original=RailTemplate.load(originalPole);
   copyOverhead(original);
   click("网架");click("保存剪贴板网架");click("股道");clipboard(true);click("保存单线轨基");
