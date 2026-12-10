@@ -3,7 +3,7 @@ from pathlib import Path
 import nbtlib as n
 sources=Path(__file__).resolve().parent
 project=sources.parent.parent
-version=sys.argv[1] if len(sys.argv)>1 else '41'
+version=sys.argv[1] if len(sys.argv)>1 else '42'
 qa='NetworkAcceptance' if int(version)>=39 else 'StationAcceptance'
 here=project/('build/alpha'+version+'-qa')
 here.mkdir(parents=True,exist_ok=True)
@@ -66,6 +66,11 @@ else:
     state['Name']=n.String('pantographsandwires:h_beam_mast_galvanized')
     state['Properties']=n.Compound({'facing':n.String('east'),'rotation':n.String('1')})
 tpl.save(config/'rail-templates.nbt',gzipped=True)
+# Reuse a specific saved 20x5 single-track base for the offset-node regression.
+# Only its Base slot is copied into the isolated world.
+custom=os.environ.get('RAIL_QA_OFFSET_BASE') if int(version)>=42 else None
+if custom:
+ n.File({'Base':n.load(custom)['Base']}).save(run/'offset-base.nbt',gzipped=True)
 if int(version)>=40:shutil.copyfile(sources/'asymmetric-track.snbt',run/'asymmetric-track.snbt')
 world_name='AcceptanceFull'+str(len(list((run/'saves').glob('AcceptanceFull*'))))
 if os.environ.get('ACL_RESUME'): world_name=os.environ['ACL_RESUME']
@@ -112,7 +117,7 @@ if (here/(qa+'.java')).exists():
  with zipfile.ZipFile(mods/'acl36-acceptance.jar','w') as z:
   z.writestr('META-INF/neoforge.mods.toml','modLoader="javafml"\nloaderVersion="[4,)"\nlicense="Test"\n[[mods]]\nmodId="acl36_acceptance"\nversion="1"\ndisplayName="Rail acceptance"\n')
   for f in (sources/'verification').rglob('*.class'):z.write(f,f.relative_to(sources).as_posix())
-command=['-Dacl.qa.version='+version,'-Xmx8G','-XX:ActiveProcessorCount=6']+args(v['arguments']['jvm'])+[v['mainClass']]+args(v['arguments']['game'])+['--quickPlaySingleplayer',world_name,'--width','1440','--height','960']
+command=['-Dacl.qa.offsetBase='+str(bool(custom)).lower(),'-Dacl.qa.version='+version,'-Xmx8G','-XX:ActiveProcessorCount=6']+args(v['arguments']['jvm'])+[v['mainClass']]+args(v['arguments']['game'])+['--quickPlaySingleplayer',world_name,'--width','1440','--height','960']
 (run/'launch.args').write_text('\n'.join('"'+s.replace('\\','/')+'"' for s in command),encoding='utf8')
 logfile=here/('full-client-'+qa+('-3d' if os.environ.get('ACL_PURE_3D') else '')+'-'+version+'.log')
 with logfile.open('wb') as log:

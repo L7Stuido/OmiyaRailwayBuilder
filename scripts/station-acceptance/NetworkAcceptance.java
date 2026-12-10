@@ -45,6 +45,32 @@ public class NetworkAcceptance {
   if(!civil)for(var e:base.pawData().entrySet())nbt.put(e.getKey().asLong(),com.moulberry.axiom.world_modification.CompressedBlockEntity.compress(e.getValue(),new java.io.ByteArrayOutputStream()));
   region.dirtyAll();com.moulberry.axiom.clipboard.Clipboard.INSTANCE.setClipboard(region,nbt,List.of(),"SS43",0,false);
  }
+ int offsetX=10,railHeight=1;
+ void offsetClipboard()throws Exception{
+  if(Boolean.getBoolean("acl.qa.offsetBase")){
+   var sample=RailTemplate.load(NbtIo.readCompressed(java.nio.file.Path.of("offset-base.nbt"),NbtAccounter.unlimitedHeap()).getCompound("Base"));
+   var rail=sample.seeds().stream().filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock).findFirst().orElseThrow();
+   var region=new com.moulberry.axiom.render.regions.ChunkedBlockRegion();
+   for(var part:sample.seeds())region.addBlockWithoutDirty(part.x(),part.y(),part.z(),part.state());
+   region.dirtyAll();com.moulberry.axiom.clipboard.Clipboard.INSTANCE.setClipboard(region,new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>(),List.of(),"偏置轨基 20×5",0,false);
+   offsetX=rail.x()-sample.pivot();railHeight=rail.y();return;
+  }
+  var track=RailTemplate.load(disk().getCompound("Base")).seeds().stream()
+      .filter(s->s.state().getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock).findFirst().orElseThrow();
+  var region=new com.moulberry.axiom.render.regions.ChunkedBlockRegion();
+  region.addBlockWithoutDirty(0,0,4,Blocks.ANDESITE.defaultBlockState());
+  region.addBlockWithoutDirty(19,0,0,Blocks.ANDESITE.defaultBlockState());region.addBlockWithoutDirty(19,1,0,track.state());
+  region.dirtyAll();com.moulberry.axiom.clipboard.Clipboard.INSTANCE.setClipboard(region,new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>(),List.of(),"偏置轨基 20×5",0,false);
+ }
+ void select(double... coords)throws Exception{
+  screen.keyPressed(341,0,2);
+  for(int i=0;i<coords.length;i+=2)left(coords[i],coords[i+1]);
+  screen.keyReleased(341,0,0);
+ }
+ BlockPos point(int id,int index)throws Exception{
+  var t=lane(id).getList("PathPoints",10).getCompound(index);
+  return new BlockPos(t.getInt("X"),t.getInt("Y"),t.getInt("Z"));
+ }
  void open(){((RailMapAccess)tool).acl$openMap();}
  void camera(double x,double y,double z,float yaw,float pitch){var serv=mc.getSingleplayerServer();var id=mc.player.getUUID();serv.submit(()->{var pl=serv.getPlayerList().getPlayer(id);pl.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);pl.connection.teleport(x,y,z,yaw,pitch);serv.overworld().setDayTime(6000);}).join();}
  final BlockPos curveStart=new BlockPos(536,-59,222);
@@ -150,11 +176,59 @@ public class NetworkAcceptance {
  case 9->{check(tracked.stream().allMatch(at->mc.level.getBlockEntity(at) instanceof TrackBlockEntity),"lost original rails");
  check(preview.pwNodes.keySet().stream().allMatch(at->mc.level.getBlockEntity(at)!=null),"missing real PW network "+host.feedback());check(host.feedback().contains("完成")||host.feedback().contains("已铺设"),"build reply "+host.feedback());click("股道");removeFirst();check(draft().getCompound("RailProject").getList("Routes",10).isEmpty()&&draft().getCompound("RailProject").getCompound("Surveys").isEmpty(),"obsolete overhead survey");
  click("新建轨道");check(draft().getCompound("RailProject").getInt("Active")==0,"reuse freed lane ID");screen.onClose();delay=20;}
- case 10->{shot("06-built-overhead");camera(584,-43,20,0,22);var t=new CompoundTag();tool.writeSettings(t);t.remove("RailProject");t.remove("RailExisting");t.remove("RailSpanGroup");t.remove("RailAnchors");t.remove("PlayerPosX");t.remove("PlayerPosY");t.remove("PlayerPosZ");t.put("PathPoints",new ListTag());tool.loadSettings(t);open();delay=30;}
+ case 10->{shot("06-built-overhead");camera(584,-43,20,0,22);var t=new CompoundTag();tool.writeSettings(t);t.remove("RailProject");t.remove("RailExisting");t.remove("RailSpanGroup");t.remove("RailAnchors");t.remove("PlayerPosX");t.remove("PlayerPosY");t.remove("PlayerPosZ");t.put("PathPoints",new ListTag());tool.loadSettings(t);open();delay=30;step=40;}
+ case 40->{screen();offsetClipboard();click("保存单线轨基");var base=RailTemplate.load(disk().getCompound("Base"));
+  check(base.width()==20&&base.depth()==5,"offset clipboard");
+  view(632,100,1.3);click("新建轨道");left(625.5,20.5);left(625.5,84.5);left(625.5,180.5);
+  click("新建轨道");left(645.5,20.5);left(645.5,52.5);
+  click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+18,191,0);screen.mouseReleased(x+18,191,0);
+  click("基准方向  K32");select(625.5,20.5,625.5,52.5,645.5,20.5);
+  check(((Set<?>)field("selection")).size()==3,"three selected "+field("message"));
+ }
+ case 41->{shot("18-group-selection");var start=point(0,0);var other=point(1,0);
+  for(int sign:new int[]{1,-1}){
+   screen.keyPressed(342,0,4);shiftDrag(625.5,20.5,625.5+4*sign,22.5);screen.keyReleased(342,0,0);
+   check(point(0,0).equals(start.offset(3*sign,0,3))&&point(1,0).equals(other.offset(3*sign,0,3)),"K32 constrained group "+sign+" "+field("message"));
+   check(lane(0).getList("PathPoints",10).size()==4&&point(0,1).equals(start.offset(3*sign,0,35)),"automatic node drag");
+   shortcut(90);check(point(0,0).equals(start)&&point(1,0).equals(other)&&lane(0).getList("PathPoints",10).size()==3,"atomic group undo");
+   if(sign==1)select(625.5,20.5,625.5,52.5,645.5,20.5);
+  }
+  select(625.5,180.5,645.5,52.5);shiftDrag(625.5,180.5,625.5,84.5);
+  check(point(0,2).getZ()==180&&point(1,1).getZ()==52&&(int)field("invalidLane")>=0,"invalid group rollback");
+  screen.keyPressed(256,0,0);click("编辑 1 股");view(632,100,1.3);
+  right(new BlockPos(625,-43,84));
+ }
+ case 42->{shot("19-offset-p2-menu");click("从此节点分岔");left(614.5,160.5);
+  var anchor=RailAnchors.load(draft().getCompound("RailAnchors")).start();
+  check(anchor!=null&&anchor.junction()&&anchor.pos().getX()==625+offsetX&&anchor.pos().getZ()==84,"offset P2 branch "+field("message"));
+  select(645.5,52.5,625.5,148.5);
+  check(draft().getCompound("RailProject").getList("Routes",10).size()==2,"second click changed draft");
+  right(new BlockPos(630,-43,110));
+ }
+ case 43->{shot("20-cross-lane-menu");click("建立连接");
+  var project=draft().getCompound("RailProject");
+  check(project.getCompound("Parents").getInt("3")==1&&project.getCompound("EndParents").contains("3")&&project.getCompound("EndParents").getInt("3")==0&&RailAnchors.load(draft().getCompound("RailAnchors")).end()!=null,"cross-lane endpoint/marker "+field("message"));
+  shortcut(90);check(!draft().getCompound("RailAnchors").contains("End"),"undo link");
+  select(645.5,52.5);click("编辑 1 股");select(625.5,180.5);
+  right(new BlockPos(630,-43,110));
+  check(field("message").toString().contains("第 1 股"),"receiving end preview "+field("message"));step=46;
+ }
+ case 46->{shot("22-receiving-end");click("建立连接");
+  check(lane(0).getList("PathPoints",10).size()==4&&point(0,3).getZ()==212,"through track extension "+field("message"));
+  shortcut(90);check(lane(0).getList("PathPoints",10).size()==3&&draft().getCompound("RailProject").getList("Routes",10).size()==2,"undo both turnout and lead");
+  shortcut(89);click("① 铺所选轨道及轨基");delay=120;step=44;
+ }
+ case 44->{check(host.feedback().contains("4 条路径"),"offset civil "+host.feedback()+" "+field("message"));
+  for(int z:new int[]{84,180})check(mc.level.getBlockEntity(new BlockPos(625+offsetX,point(0,0).getY()+railHeight,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==3,"offset junction "+z);
+  System.out.println("ACL42 PASS offset P2, cross-lane endpoint, K32 axes, group undo and rollback "+host.feedback());
+  shot("21-offset-turnouts");click("施工撤销");delay=60;
+ }
+ case 45->{removeFirst();removeFirst();clipboard(true);click("保存单线轨基");
+  click("基准方向  K32");int x=(int)field("panel")/2;screen.mouseClicked(x,199,0);screen.mouseReleased(x,199,0);click("基准方向  K00");step=11;}
  case 11->{screen();view(584,90,1.18);click("新建轨道");left(584.5,20.5);screen.keyPressed(340,0,1);var p=pt(584,80);screen.mouseScrolled(p.x(),p.z(),0,1);screen.mouseScrolled(p.x(),p.z(),0,-1);left(587.5,180.5);screen.keyReleased(340,0,0);check(draft().getList("PathPoints",10).size()==2&&draft().getList("PathPoints",10).getCompound(1).getInt("X")==584,"shift axis "+field("message"));
  click("平行复制");click("编辑 2 股");view(584,100,1.1);shiftDrag(589.5,180.5,590.5,180.5);check(draft().getList("PathPoints",10).getCompound(1).getInt("X")==590,"node drag");shiftDrag(590.5,180.5,589.5,180.5);view(585,100,1.1);click("编辑 1 股");}
  case 12->{view(587,100,1.1);right(new BlockPos(584,-43,84));}
- case 13->{shot("07-branch-menu");click("从此节点分岔");left(574.5,158.5);check(draft().getCompound("RailAnchors").getCompound("Start").contains("Through"),"draft branch "+field("message"));view(587,100,1.25);screen.keyPressed(341,0,2);left(584.5,52.5);left(589.5,148.5);screen.keyReleased(341,0,0);check(draft().getCompound("RailAnchors").contains("End"),"ctrl link "+field("message"));click("全工程");camera(617,-8,34,29,22);}
+ case 13->{shot("07-branch-menu");click("从此节点分岔");left(574.5,158.5);check(draft().getCompound("RailAnchors").getCompound("Start").contains("Through"),"draft branch "+field("message"));view(587,100,1.25);screen.keyPressed(341,0,2);left(584.5,52.5);left(589.5,148.5);screen.keyReleased(341,0,0);check(!draft().getCompound("RailAnchors").contains("End"),"second click built link");right(new BlockPos(589,-43,148));click("建立连接");check(draft().getCompound("RailAnchors").contains("End"),"ctrl link "+field("message"));click("全工程");camera(617,-8,34,29,22);}
  case 14->{click("编辑 1 股");view(587,100,1.25);
  var old=lane(2).getCompound("RailAnchors").copy();var cross=lane(3).getCompound("RailAnchors").copy();
  shiftDrag(584.5,180.5,582.5,180.5);

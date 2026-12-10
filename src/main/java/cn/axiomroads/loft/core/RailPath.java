@@ -130,6 +130,14 @@ public final class RailPath {
         return aligned;
     }
     public RailAlignment alignment(){return alignment;}
+    /** Stations of interpolation controls, including the two route ends. */
+    public List<Double> controlStations(){
+        var result=new ArrayList<Double>();
+        result.add(0.0);
+        result.addAll(knotStations);
+        result.add(length());
+        return List.copyOf(result);
+    }
     public double length() { return alignment!=null?alignment.length():stations[stations.length-1]; }
     public V at(double s) {
         if(alignment!=null)return alignment.at(s);

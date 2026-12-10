@@ -1,0 +1,84 @@
+package cn.axiomroads.loft.rail;
+
+import cn.axiomroads.loft.core.RailAlignment;
+import cn.axiomroads.loft.core.RailPath;
+import cn.axiomroads.loft.core.RailPath.V;
+import net.minecraft.nbt.*;
+import java.util.*;
+import static cn.axiomroads.loft.core.RailPath.require;
+
+/** A visible handle on a specific lane. Automatic rail nodes have a station but no pen index. */
+record RailMapPoint(int lane,int control,double station,V position) {
+    static List<RailMapPoint> handles(int lane,CompoundTag route,RailPath path){
+        if(route.contains("RailExisting"))return List.of();
+        var state=RailMapDocument.decode(route);
+        var points=state.points();
+        var controls=path==null?List.<Double>of():path.controlStations();
+        var stations=new TreeMap<Double,RailMapPoint>();
+        if(path!=null)for(double s:path.trackStations())stations.put(s,new RailMapPoint(lane,-1,s,path.at(s)));
+        var result=new ArrayList<RailMapPoint>();
+        for(int i=0;i<points.size();i++){
+            double s=Double.NaN;
+            if(controls.size()==points.size())s=controls.get(i);
+            else if(!controls.isEmpty()){
+                if(i==0)s=0;
+                else if(i==points.size()-1&&state.alignment().mode()!=2)s=path.length();
+            }
+            // The interpolating knot is the same handle as the coloured rail marker.
+            var existing=stations.floorKey(s+1e-6);
+            if(existing!=null&&Math.abs(existing-s)<1e-6)stations.remove(existing);
+            result.add(new RailMapPoint(lane,i,s,points.get(i)));
+        }
+        result.addAll(stations.values());
+        return result;
+    }
+
+    static V displacement(double dx,double dz,int baseK,boolean constrain){
+        if(constrain){
+            var axis=RailAlignment.direction(baseK*Math.PI/128);
+            var normal=new V(axis.z(),0,-axis.x());
+            var drag=new V(dx,0,dz);
+            if(Math.abs(drag.dot(normal))>Math.abs(drag.dot(axis)))axis=normal;
+            var projected=axis.mul(drag.dot(axis));
+            dx=projected.x();dz=projected.z();
+        }
+        return new V(Math.round(dx),0,Math.round(dz));
+    }
+
+    /** Mutates a detached lane. Insert selected intermediate nodes in path order before translating. */
+    static List<Integer> move(CompoundTag route,List<RailMapPoint> selection,V delta,RailPath path){
+        var points=route.getList("PathPoints",Tag.TAG_COMPOUND);
+        var anchors=RailAnchors.load(route.getCompound("RailAnchors"));
+        var spec=RailMapDocument.decode(route).alignment();
+        var inserted=selection.stream().filter(p->p.control<0).sorted(Comparator.comparingDouble(RailMapPoint::station)).toList();
+        require(points.size()+inserted.size()<=16,"加入所选中间节点后超出每股 16 个控制点");
+        require(inserted.isEmpty()||spec.mode()==3||spec.mode()==0&&points.size()==2,"此定线模式请拖动白色控制点");
+        require(spec.mode()!=2||selection.stream().allMatch(p->p.control==0),"圆弧拼接线路请在平面页调整段长和转角");
+        var indices=new LinkedHashMap<RailMapPoint,Integer>();
+        for(var p:selection)if(p.control>=0){
+            require(!(p.control==0&&anchors.start()!=null||p.control==points.size()-1&&anchors.end()!=null),"连接端随父线定位，请选择父线对应节点");
+            indices.put(p,p.control);
+        }
+        if(!inserted.isEmpty()){
+            var knots=path.controlStations();int added=0,mask=spec.straightMask();
+            for(var p:inserted){
+                int pos=0;while(pos<knots.size()&&knots.get(pos)<p.station)pos++;
+                require(pos>0&&pos<knots.size(),"请选择线路内部节点");
+                int index=pos+added++;
+                var tag=new CompoundTag();
+                tag.putInt("X",(int)Math.floor(p.position.x()));tag.putInt("Y",(int)Math.floor(p.position.y()));tag.putInt("Z",(int)Math.floor(p.position.z()));
+                points.add(index,tag);indices.replaceAll((key,i)->i>=index?i+1:i);indices.put(p,index);
+                int low=(1<<index)-1;
+                mask=(mask&low)|((mask&~low)<<1)|((mask&(1<<(index-1)))<<1);
+            }
+            var alignment=RailAlignmentIO.save(spec.mode()==3?spec:RailAlignment.Spec.nodes(0));
+            alignment.putInt("StraightMask",mask);
+            route.put("RailAlignment",alignment);
+        }
+        for(int i:indices.values()){
+            var tag=points.getCompound(i);
+            tag.putInt("X",tag.getInt("X")+(int)delta.x());tag.putInt("Z",tag.getInt("Z")+(int)delta.z());
+        }
+        return selection.stream().map(indices::get).toList();
+    }
+}

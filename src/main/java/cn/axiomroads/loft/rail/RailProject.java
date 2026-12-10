@@ -144,7 +144,10 @@ final class RailProject {
         links.putInt(Integer.toString(active(branch)),parent);project.put("EndParents",links);
     }
     static SortedSet<Integer> connected(CompoundTag project){
-        var ids=new TreeSet<Integer>();ids.add(project.getInt("Active"));
+        return connected(project,project.getInt("Active"));
+    }
+    static SortedSet<Integer> connected(CompoundTag project,int root){
+        var ids=new TreeSet<Integer>();ids.add(root);
         for(int i=0;i<LIMIT;i++){
             int n=ids.size();
             for(var links:List.of(project.getCompound("Parents"),project.getCompound("EndParents")))for(int child=0;child<LIMIT;child++){

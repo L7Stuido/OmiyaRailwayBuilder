@@ -9,11 +9,13 @@ import static cn.axiomroads.loft.core.RailPath.require;
 /** Rebind descendants in dependency order on a detached project. Publish only after validation. */
 final class RailProjectBindings {
     static CompoundTag update(CompoundTag before,CompoundTag after,Function<CompoundTag,RailPlan> design,IntConsumer highlight){
+        return update(before,after,Set.of(RailProject.active(after)),design,highlight);
+    }
+    static CompoundTag update(CompoundTag before,CompoundTag after,Set<Integer> roots,Function<CompoundTag,RailPlan> design,IntConsumer highlight){
         var project=after.getCompound(RailProject.KEY);
         var old=RailProject.routes(before);var routes=RailProject.routes(after);
         var starts=project.getCompound("Parents");var ends=project.getCompound("EndParents");
-        int root=RailProject.active(after);
-        var affected=new LinkedHashSet<Integer>();affected.add(root);
+        var affected=new LinkedHashSet<>(roots);
         boolean added;
         do{
             added=false;
@@ -22,14 +24,15 @@ final class RailProjectBindings {
                 if(depends(starts,key,affected)||depends(ends,key,affected))added|=affected.add(id);
             }
         }while(added);
-        if(affected.size()==1)return after;
+        // Independent lanes can be drafted before a civil template has been saved.
+        affected.removeIf(id->RailProject.connected(project,id).size()==1);
+        if(affected.isEmpty())return after;
         var oldPlans=new HashMap<Integer,RailPlan>();
         var newPlans=new HashMap<Integer,RailPlan>();
-        int editing=root;
+        int editing=affected.iterator().next();
         try{
-            newPlans.put(root,design.apply(after));
             var occupied=new HashSet<BlockPos>();
-            var pending=new LinkedHashSet<>(affected);pending.remove(root);
+            var pending=new LinkedHashSet<>(affected);
             while(!pending.isEmpty()){
                 int count=pending.size();
                 for(var it=pending.iterator();it.hasNext();){
@@ -57,10 +60,13 @@ final class RailProjectBindings {
                         double fraction=fractions.contains(key)?fractions.getDouble(key):prior.nodeStations.get(anchor.pos())/prior.path.length();
                         var replacement=updated.designNodes().values().stream().filter(candidate->candidate.junction()==anchor.junction())
                             .min(Comparator.comparingDouble(candidate->Math.abs(updated.nodeStations.get(candidate.pos())/updated.path.length()-fraction))).orElseThrow(()->new IllegalArgumentException("此处没有可用的同类轨道节点"));
+                        var unchanged=updated.designNodes().get(anchor.pos());
+                        boolean sameCenter=unchanged!=null&&unchanged.junction()==anchor.junction()&&unchanged.center().distance(previous.center())<1e-6;
+                        if(sameCenter)replacement=unchanged;
                         require(occupied.add(replacement.pos()),"两个接点落入同一轨道节点");
                         if(previous.tangent().dot(anchor.tangent())<0)replacement=replacement.facing(replacement.tangent().mul(-1));
                         if(first)start=replacement;else end=replacement;
-                        fractions.putDouble(key,fraction);project.put(field,fractions);
+                        fractions.putDouble(key,sameCenter?updated.nodeStations.get(replacement.pos())/updated.path.length():fraction);project.put(field,fractions);
                         var points=settings.getList("PathPoints",Tag.TAG_COMPOUND);
                         if(!points.isEmpty()){
                             var pos=updated.path.at(updated.nodeStations.get(replacement.pos()));
@@ -73,19 +79,22 @@ final class RailProjectBindings {
                 }
                 require(count!=pending.size(),"股道连接包含循环");
             }
-            var group=RailProject.connected(project);
-            if(group.size()<=RailBatch.LIMIT){
+            var checked=new HashSet<Integer>();
+            for(int id:affected)if(!checked.contains(id)){
+                var group=RailProject.connected(project,id);
+                checked.addAll(group);
+                if(group.size()>RailBatch.LIMIT)continue;
                 var requests=new ArrayList<RailRequest>();
-                for(int id:group){
-                    var plan=newPlans.computeIfAbsent(id,k->design.apply(routes.get(k)));
+                for(int member:group){
+                    var plan=newPlans.computeIfAbsent(member,k->design.apply(routes.get(k)));
                     requests.add(plan.designRequest());
                 }
                 // Anchors on already built track are verified by the server on placement.
                 boolean allDrafts=true;
-                for(int id:group){
-                    var anchors=newPlans.get(id).anchors();
+                for(int member:group){
+                    var anchors=newPlans.get(member).anchors();
                     for(var anchor:new RailAnchors.Anchor[]{anchors.start(),anchors.end()}){
-                        if(anchor!=null&&group.stream().noneMatch(other->other!=id&&newPlans.get(other).nodes.containsKey(anchor.pos())))allDrafts=false;
+                        if(anchor!=null&&group.stream().noneMatch(other->other!=member&&newPlans.get(other).nodes.containsKey(anchor.pos())))allDrafts=false;
                     }
                 }
                 if(allDrafts)RailBatch.compile(requests);
