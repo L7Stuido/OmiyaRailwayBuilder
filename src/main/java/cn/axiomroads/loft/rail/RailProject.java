@@ -31,7 +31,7 @@ final class RailProject {
         if(fresh){
             var occupied=routes(draft).keySet();
             for(target=0;occupied.contains(target);target++){}
-            result=draft.copy();result.putBoolean("RailTrackAxis",true);result.put("PathPoints",new ListTag());result.put("RailAnchors",new CompoundTag());
+            result=draft.copy();result.remove(RailLaneLevel.Y);result.putBoolean("RailTrackAxis",true);result.put("PathPoints",new ListTag());result.put("RailAnchors",new CompoundTag());
             result.remove("RailExisting");result.remove("RailSpanGroup");result.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.LEGACY));
         }else{
             CompoundTag found=null;
@@ -83,6 +83,7 @@ final class RailProject {
         int active=active(draft);
         var next=draft.copy();
         if(survivors.isEmpty()){
+            next.remove(RailLaneLevel.Y);next.getCompound(KEY).remove(RailLaneLevel.Y);
             active=0;next.putBoolean("RailTrackAxis",true);
             next.put("PathPoints",new ListTag());
             next.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.nodes(0)));
@@ -116,6 +117,7 @@ final class RailProject {
         var next=draft;
         for(int lane=1;lane<count;lane++){
             next=slot(next,0,true);
+            if(draft.contains(RailLaneLevel.Y))next.putDouble(RailLaneLevel.Y,draft.getDouble(RailLaneLevel.Y));
             next.putBoolean("RailTrackAxis",draft.getBoolean("RailTrackAxis"));
             next.put("RailAlignment",draft.getCompound("RailAlignment").copy());
             var points=new ArrayList<V>();

@@ -27,14 +27,22 @@ public final class RailMapGeometry {
         }
         public int step(){for(int s:new int[]{1,4,16,64})if(s*scale>=4)return s;return 256;}
         public List<Key> visible(double width,double height) {
-            int step=step();while(step<256&&(Math.ceil(width/(step*CELLS*scale))+2)*(Math.ceil(height/(step*CELLS*scale))+2)>64)step*=4;int span=step*CELLS;var a=world(0,0,width,height);var b=world(width,height,width,height);
+            int step=step();while(step<256&&(Math.ceil(width/(step*CELLS*scale))+2)*(Math.ceil(height/(step*CELLS*scale))+2)>64)step*=4;return tiles(width,height,step,64);
+        }
+        public List<Key> colors(double width,double height,double pixelsPerUnit){
+            int step=4; // 128 colour samples per tile, starting at one block per sample.
+            while(step<256&&(step*scale*pixelsPerUnit<=1||(Math.ceil(width/(step*CELLS*scale))+2)*(Math.ceil(height/(step*CELLS*scale))+2)>192))step*=4;
+            return tiles(width,height,step,192);
+        }
+        private List<Key> tiles(double width,double height,int step,int limit){
+            int span=step*CELLS;var a=world(0,0,width,height);var b=world(width,height,width,height);
             int x1=(int)Math.floor(a.x/span),x2=(int)Math.floor(b.x/span),z1=(int)Math.floor(a.z/span),z2=(int)Math.floor(b.z/span);
             int low=Math.floorDiv(-WORLD_LIMIT,span),high=WORLD_LIMIT/span;
             x1=Math.max(low,x1);x2=Math.min(high,x2);z1=Math.max(low,z1);z2=Math.min(high,z2);
             var result=new ArrayList<Key>();
             for(int tz=z1;tz<=z2;tz++)for(int tx=x1;tx<=x2;tx++)result.add(new Key(tx,tz,step));
             result.sort(Comparator.comparingDouble(k->Math.hypot(k.originX()+span/2.0-x,k.originZ()+span/2.0-z)));
-            return List.copyOf(result.subList(0,Math.min(64,result.size())));
+            return List.copyOf(result.subList(0,Math.min(limit,result.size())));
         }
     }
     /** Coordinates are relative to the tile. Equality at the lower end is excluded. */

@@ -193,6 +193,15 @@ public class NetworkAcceptance {
    for(int lane=0;lane<24;lane++)for(int z=0;z<80;z++)level.setBlock(new BlockPos(560+lane*2,-59,245+z),state,2);
   }).join();
  }
+ void paintReference(){
+  var server=mc.getSingleplayerServer();
+  server.submit(()->{
+   var level=server.overworld();
+   for(int x=615;x<635;x++)for(int z=246;z<266;z++)
+    level.setBlock(new BlockPos(x,-59,z),((x&1)==0?Blocks.WHITE_CONCRETE:Blocks.RED_CONCRETE).defaultBlockState(),3);
+  }).join();
+ }
+ int xaeroRetries;
  long frameStart;boolean measureFrames;
  final List<Long> mapFrames=new ArrayList<>();
  void startFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre e){if(measureFrames)frameStart=System.nanoTime();}
@@ -216,7 +225,7 @@ public class NetworkAcceptance {
  try{
  System.out.println("ACL38 STEP "+step+" "+(host==null?"":host.feedback())+" "+(screen==null?"":field("message")));delay=18;
  switch(step++){
- case 0->{camera(514.5,-43,8,-28,20);delay=60;}
+ case 0->{paintReference();camera(514.5,-43,8,-28,20);delay=60;}
  case 1->{
  com.moulberry.axiom.tools.ToolManager.setTool(com.moulberry.axiom.tools.path.PathTool.class);com.moulberry.axiom.tools.ToolManager.setToolSelected(true);
  tool=(com.moulberry.axiom.tools.path.PathTool)com.moulberry.axiom.tools.ToolManager.getCurrentTool();
@@ -235,11 +244,12 @@ public class NetworkAcceptance {
  case 9->{check(tracked.stream().allMatch(at->mc.level.getBlockEntity(at) instanceof TrackBlockEntity),"lost original rails");
  check(preview.pwNodes.keySet().stream().allMatch(at->mc.level.getBlockEntity(at)!=null),"missing real PW network "+host.feedback());check(host.feedback().contains("完成")||host.feedback().contains("已铺设"),"build reply "+host.feedback());click("股道");removeFirst();check(draft().getCompound("RailProject").getList("Routes",10).isEmpty()&&draft().getCompound("RailProject").getCompound("Surveys").isEmpty(),"obsolete overhead survey");
  click("新建轨道");check(draft().getCompound("RailProject").getInt("Active")==0,"reuse freed lane ID");screen.onClose();delay=20;}
- case 10->{shot("06-built-overhead");camera(584,-43,20,0,22);var t=new CompoundTag();tool.writeSettings(t);t.remove("RailProject");t.remove("RailExisting");t.remove("RailSpanGroup");t.remove("RailAnchors");t.remove("PlayerPosX");t.remove("PlayerPosY");t.remove("PlayerPosZ");t.put("PathPoints",new ListTag());tool.loadSettings(t);open();delay=30;step=40;}
+ case 10->{shot("06-built-overhead");mc.getSingleplayerServer().submit(()->mc.getSingleplayerServer().overworld().setBlock(new BlockPos(625,-56,20),Blocks.STONE.defaultBlockState(),3)).join();camera(584,-43,20,0,22);var t=new CompoundTag();tool.writeSettings(t);t.remove("RailProject");t.remove("RailExisting");t.remove("RailSpanGroup");t.remove("RailAnchors");t.remove("PlayerPosX");t.remove("PlayerPosY");t.remove("PlayerPosZ");t.put("PathPoints",new ListTag());tool.loadSettings(t);open();delay=30;step=40;}
  case 40->{screen();offsetClipboard(false);click("保存单线轨基");var base=RailTemplate.load(disk().getCompound("Base"));
   check(base.width()==20&&base.depth()==5,"offset clipboard");
   view(632,100,1.3);click("新建轨道");left(625.5,20.5);left(625.5,84.5);left(625.5,180.5);
   click("新建轨道");left(645.5,20.5);left(645.5,52.5);
+  check(lane(0).getDouble("RailLaneY")==-54&&lane(1).getDouble("RailLaneY")==-54,"P1 surface at raised block and shared second lane "+lane(0).get("RailLaneY")+" / "+lane(1).get("RailLaneY"));
   legacyRailPick();
   if(Boolean.getBoolean("acl.qa.offsetBase")){
    offsetClipboard(true);click("保存单线轨基");base=RailTemplate.load(disk().getCompound("Base"));
@@ -301,22 +311,33 @@ public class NetworkAcceptance {
  case 47->{shot("23-reverse-connector");click("编辑 1 股");view(632,100,1.3);
   right(new BlockPos(625,-43,84));click("从此节点分岔");left(638.5,161.5);
   check(draft().getCompound("RailProject").getInt("Active")==4,"second branch "+field("message"));
-  click("编辑 1 股");var before=draft();var broken=before.copy();var controls=broken.getList("PathPoints",10);
+  click("编辑 1 股");var before=draft();var broken=before.copy();broken.remove("RailLaneY");var controls=broken.getList("PathPoints",10);
   // Use a three-point parent with a fourth, over-steep free endpoint.
   var tail=controls.getCompound(3);tail.putInt("Y",point(0,2).getY()+25);
   loadDraft(broken);click("点");click("下一点");click("下一点");click("下一点");check((int)field("selected")==3,"select over-steep P4");click("删除");
   check(draft().getList("PathPoints",10).size()==3,"repair over-steep P4 "+field("message"));
   shortcut(90);check(draft().getList("PathPoints",10).getCompound(3).getInt("Y")==tail.getInt("Y"),"undo P4");
-  loadDraft(before);click("股道");click("编辑 4 股");click("① 铺所选轨道及轨基");delay=120;step=44;
+  loadDraft(before);click("股道");
+  var heightBox=screen.children().stream().filter(e->e instanceof EditBox b&&b.getMessage().getString().equals("轨面 Y")).map(e->(EditBox)e).findFirst().orElseThrow();
+  heightBox.setValue("-52");click("统一轨面高度");
+  for(int id=0;id<5;id++)check(lane(id).getDouble("RailLaneY")==-52,"change shared height "+field("message"));
+  shortcut(90);check(lane(3).getDouble("RailLaneY")==-54,"undo shared height");click("编辑 4 股");click("① 铺所选轨道及轨基");delay=120;step=44;
  }
  case 44->{check(host.feedback().contains("5 条路径"),"offset civil "+host.feedback()+" "+field("message"));
-  for(int z:new int[]{84,180})check(mc.level.getBlockEntity(new BlockPos(625,point(0,0).getY()+railHeight,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==(z==84?4:3),"shared junction "+z);
+  for(int z:new int[]{84,180})check(mc.level.getBlockEntity(new BlockPos(625,-54,z)) instanceof TrackBlockEntity node&&node.getConnections().size()==(z==84?4:3),"shared junction "+z);
   if(Boolean.getBoolean("acl.qa.offsetBase")){
    var pos=point(0,0);for(int dx=-3;dx<=3;dx++){
-    var sample=new BlockPos(625+dx,pos.getY(),40);
+    var sample=new BlockPos(625+dx,-54-railHeight,40);
     check(mc.level.getBlockState(sample).is(Blocks.COBBLESTONE)==(Math.abs(dx)<=2),"actual ballast width at "+sample);
    }
   }
+  for(int id=0;id<5;id++){
+   for(var edge:host.civilDesign(lane(id)).curves){
+    var actual=((TrackBlockEntity)mc.level.getBlockEntity(edge.bePositions.getFirst())).getConnections().get(edge.bePositions.getSecond());
+    check(actual!=null&&Math.abs(actual.starts.getFirst().y+54)<1e-6&&Math.abs(actual.starts.getSecond().y+54)<1e-6,"physical rail height, lane "+id);
+   }
+  }
+  System.out.println("ACL45 PASS P1 surface -55, native rail -54, five paths");
   checkBuiltConnector();System.out.println("ACL42 PASS offset P2, cross-lane endpoint, K32 axes, group undo and rollback "+host.feedback());
   shot("21-offset-turnouts");click("施工撤销");delay=60;
  }
@@ -325,7 +346,7 @@ public class NetworkAcceptance {
   click("网架");click("保存剪贴板网架");click("股道");clipboard(true);click("保存单线轨基");
   click("基准方向  K32");int x=(int)field("panel")/2;screen.mouseClicked(x,199,0);screen.mouseReleased(x,199,0);click("基准方向  K00");step=11;}
  case 11->{screen();view(584,90,1.18);click("新建轨道");left(584.5,20.5);screen.keyPressed(340,0,1);var p=pt(584,80);screen.mouseScrolled(p.x(),p.z(),0,1);screen.mouseScrolled(p.x(),p.z(),0,-1);left(587.5,180.5);screen.keyReleased(340,0,0);check(draft().getList("PathPoints",10).size()==2&&draft().getList("PathPoints",10).getCompound(1).getInt("X")==584,"shift axis "+field("message"));
- click("平行复制");click("编辑 2 股");view(584,100,1.1);shiftDrag(589.5,180.5,590.5,180.5);check(draft().getList("PathPoints",10).getCompound(1).getInt("X")==590,"node drag");shiftDrag(590.5,180.5,589.5,180.5);view(585,100,1.1);click("编辑 1 股");}
+ click("平行复制");check(lane(0).getDouble("RailLaneY")==lane(1).getDouble("RailLaneY")&&lane(1).contains("RailLaneY"),"parallel shared rail height");click("编辑 2 股");view(584,100,1.1);shiftDrag(589.5,180.5,590.5,180.5);check(draft().getList("PathPoints",10).getCompound(1).getInt("X")==590,"node drag");shiftDrag(590.5,180.5,589.5,180.5);view(585,100,1.1);click("编辑 1 股");}
  case 12->{view(587,100,1.1);right(new BlockPos(584,-43,84));}
  case 13->{shot("07-branch-menu");click("从此节点分岔");left(574.5,158.5);check(draft().getCompound("RailAnchors").getCompound("Start").contains("Through"),"draft branch "+field("message"));view(587,100,1.25);screen.keyPressed(341,0,2);left(584.5,52.5);left(589.5,148.5);screen.keyReleased(341,0,0);check(!draft().getCompound("RailAnchors").contains("End"),"second click built link");right(new BlockPos(589,-43,148));click("建立连接");check(draft().getCompound("RailAnchors").contains("End"),"ctrl link "+field("message"));click("全工程");camera(617,-8,34,29,22);}
  case 14->{click("编辑 1 股");view(587,100,1.25);
@@ -355,14 +376,25 @@ public class NetworkAcceptance {
  click("基准方向  K00");int x=(int)field("panel")/2;screen.mouseClicked(x+25,173,0);screen.mouseReleased(x+25,173,0);
  check(draft().getCompound("RailProject").getInt("BaseK")==64,"east dial");}
  case 19->{shot("12-direction-dial");removeFirst();camera(610,-27,200,0,36);restoreCurve();stationFixture();delay=100;}
- case 20->{view(609,250,2.3);mix(0);step=50;delay=80;}
- case 50->{shot("24-xaero-0");mix(50);delay=20;}
+ case 20->{view(609,250,.85);mix(0);step=50;delay=80;}
+ case 50->{shot("24-xaero-0");mix(50);delay=180;}
  case 51->{shot("25-xaero-50");mix(100);delay=20;}
- case 52->{shot("26-xaero-100");
+ case 52->{
   var tiles=field("tiles");var cached=tiles.getClass().getDeclaredMethod("overlay",RailMapGeometry.Key.class);cached.setAccessible(true);
-  int textures=0;for(var key:(List<?>)field("visible"))if(cached.invoke(tiles,key)!=null)textures++;
+  int textures=0;for(var key:(List<?>)field("colorTiles"))if(cached.invoke(tiles,key)!=null)textures++;
   check(textures>0,"no Xaero surface color tiles");System.out.println("ACL44 PASS Xaero color tiles "+textures);
-  mix(65);measureFrames=true;delay=25;step=21;}
+  var overlays=tiles.getClass().getDeclaredField("overlays");overlays.setAccessible(true);
+  var key=new RailMapGeometry.Key(Math.floorDiv(624,128),Math.floorDiv(250,128),4);
+  var layer=((Map<?,?>)overlays.get(tiles)).get(key);check(layer!=null,"1m overlay missing");
+  var colors=layer.getClass().getDeclaredMethod("colors");colors.setAccessible(true);
+  int[] data=(int[])colors.invoke(layer);int i=Math.floorMod(250,128)*128+Math.floorMod(624,128);
+  check(mc.level.getBlockState(new BlockPos(624,-59,250)).is(Blocks.WHITE_CONCRETE)&&mc.level.getBlockState(new BlockPos(625,-59,250)).is(Blocks.RED_CONCRETE),"stripe reference in client world");
+  if((data[i]==0||data[i+1]==0||data[i]==data[i+1])&&xaeroRetries++<12){step=52;delay=60;break;}
+  check(data[i]!=0&&data[i+1]!=0&&data[i]!=data[i+1]&&data[i]==data[i+2],"adjacent 1m stripes: "+Integer.toHexString(data[i])+" "+Integer.toHexString(data[i+1])+" "+Integer.toHexString(data[i+2]));
+  check(((List<RailMapGeometry.Key>)field("visible")).getFirst().step()==16,"16m contours");
+  System.out.printf("ACL45 PASS 1m stripes %08x %08x, 16m contours%n",data[i],data[i+1]);
+  shot("26-xaero-100");view(618,255,4);delay=40;}
+ case 53->{shot("29-xaero-one-metre");mix(65);view(609,250,2.3);measureFrames=true;delay=25;step=21;}
  case 21->{measureFrames=false;Collections.sort(mapFrames);check(mapFrames.size()>2,"render timing");
  System.out.printf(Locale.ROOT,"ACL41 RENDER n=%d p50=%.3fms p95=%.3fms%n",mapFrames.size(),mapFrames.get(mapFrames.size()/2)/1e6,mapFrames.get(mapFrames.size()*95/100)/1e6);
  benchMap();view(609,229,2.3);shot("13-existing-rails");view(585,215,12);step=32;delay=25;}

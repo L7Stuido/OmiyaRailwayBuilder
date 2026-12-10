@@ -7,6 +7,10 @@ import java.util.*;
 final class RailMapData {
     static final int CACHE=8;
     private RailMapData() {}
+    static boolean solidGround(net.minecraft.world.level.block.state.BlockState state,net.minecraft.core.BlockPos pos){
+        return !state.isAir()&&!state.is(net.minecraft.tags.BlockTags.LEAVES)&&!state.is(net.minecraft.tags.BlockTags.LOGS)
+            &&!state.canBeReplaced()&&!state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE,pos).isEmpty();
+    }
     static boolean complete(RailMapPackets.Tile tile){for(short h:tile.ground())if(h==RailMapGeometry.UNKNOWN)return false;return true;}
     static RailMapPackets.Tile merge(RailMapPackets.Tile prior,RailMapPackets.Tile incoming) {
         if(prior==null)return incoming;

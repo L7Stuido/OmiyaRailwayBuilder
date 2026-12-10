@@ -48,7 +48,7 @@ public final class RailMapScreen extends Screen {
     private final Host host;private final RailMapDocument doc;private final RailMapTiles tiles;
     private double[] routeBounds;
     private RailMapAxis mapAxis=RailMapAxis.ZERO;
-    private View view;private List<Key> visible=List.of();private RailPath path;
+    private View view;private List<Key> visible=List.of(),colorTiles=List.of();private RailPath path;
     private Map<Integer,List<V>> inactiveLines=Map.of();
     private final Map<Integer,List<RailMapPoint>> handles=new TreeMap<>();
     private final LinkedHashSet<RailMapPoint> selection=new LinkedHashSet<>();
@@ -80,8 +80,55 @@ public final class RailMapScreen extends Screen {
         if(!doc.state().points().isEmpty())draft=RailProject.slot(draft,0,true);
         draft.putBoolean("RailTrackAxis",true);
         draft.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.nodes(0)));
-        draft.putBoolean("RailSnap",false);keepView(draft);selected=-1;drawing=true;
+        draft.putBoolean("RailSnap",false);draft.putFloat("RailGrade",0);draft.putBoolean("RailOverrideGrade",false);keepView(draft);selected=-1;drawing=true;
         message="左键放置起点";
+    }
+    private void alignStoredPoints(CompoundTag draft){
+        for(var route:RailProject.routes(draft).values()){
+            var y=RailLaneLevel.get(route);
+            if(y!=null&&!route.contains("RailExisting"))RailLaneLevel.set(route,y,host.axis(route));
+        }
+    }
+    private Double defaultLaneLevel(CompoundTag draft){
+        var shared=RailLaneLevel.get(draft.getCompound(RailProject.KEY));
+        if(shared!=null)return shared;
+        for(var route:RailProject.routes(draft).values()){
+            if(route.contains("RailExisting"))continue;
+            var level=RailLaneLevel.get(route);if(level!=null)return level;
+            var points=RailMapDocument.decode(route).points();
+            if(!points.isEmpty())return points.getFirst().y()+host.axis(route).height();
+        }
+        return null;
+    }
+    private void firstLanePoint(V at){
+        var draft=settings();Double surface=defaultLaneLevel(draft);
+        if(surface==null){
+            var ground=tiles.exactGround((int)Math.floor(at.x()),(int)Math.floor(at.z()));
+            RailPath.require(ground!=RailMapGeometry.UNKNOWN,"P1 地面尚无记录，请加载此处地表或在股道页填写轨面 Y");
+            surface=ground+1d;
+        }
+        var project=draft.getCompound(RailProject.KEY);project.putDouble(RailLaneLevel.Y,surface);draft.put(RailProject.KEY,project);
+        RailProject.points(draft,at,at);draft.getList("PathPoints",Tag.TAG_COMPOUND).remove(1);
+        draft.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.nodes(0)));
+        RailLaneLevel.set(draft,surface,host.axis(draft));
+        doc.switchRoute(draft);selected=0;firstY=doc.state().points().getFirst().y();drawing=true;
+        message="工程轨面 Y "+fmt(surface);rebuild();
+    }
+    private void setLaneLevel(double surface){
+        RailPath.require(Double.isFinite(surface)&&surface>=minecraft.level.getMinBuildHeight()&&surface<minecraft.level.getMaxBuildHeight(),"轨面超出世界高度");
+        var before=settings();var next=before.copy();var project=next.getCompound(RailProject.KEY);
+        project.putDouble(RailLaneLevel.Y,surface);next.put(RailProject.KEY,project);
+        var changed=new LinkedHashSet<Integer>();
+        for(var entry:RailProject.routes(next).entrySet()){
+            var route=entry.getValue();if(route.contains("RailExisting"))continue;
+            var anchors=RailAnchors.load(route.getCompound("RailAnchors"));String key=entry.getKey().toString();
+            if(anchors.start()!=null&&!project.getCompound("Parents").contains(key)||anchors.end()!=null&&!project.getCompound("EndParents").contains(key)){
+                throw new IllegalArgumentException("第 "+(entry.getKey()+1)+" 股绑定了实轨高程，无法整组改高");
+            }
+            RailLaneLevel.set(route,surface,host.axis(route));changed.add(entry.getKey());
+        }
+        RailProjectBindings.update(before,next,changed,host::civilDesign,id->invalidLane=id);
+        keepView(next);message="各股轨面 Y "+fmt(surface);
     }
     private CompoundTag lastProject;
     private List<V> polyline=List.of();private String geometryError="",message="";
@@ -92,7 +139,7 @@ public final class RailMapScreen extends Screen {
     private Button buildButton;private EditBox nameBox,radiusBox;private int conflictIndex;
     public RailMapScreen(CompoundTag initial,Host host) {
         super(Component.literal("二维铁路定线"));this.host=host;tab=5;
-        var draft=initial.copy();
+        var draft=initial.copy();alignStoredPoints(draft);
         if(draft.getList("PathPoints",Tag.TAG_COMPOUND).isEmpty()&&!draft.contains("RailExisting"))draft.putBoolean("RailTrackAxis",true);
         doc=new RailMapDocument(draft);doc.onGeometryChange(this::reconnect);tiles=new RailMapTiles();baseK=Math.floorMod(initial.getCompound(RailProject.KEY).getInt("BaseK"),256);
         var project=initial.getCompound(RailProject.KEY);
@@ -181,9 +228,9 @@ public final class RailMapScreen extends Screen {
         button("删除",140,87,panel-148,this::deletePoint);
         var points=doc.state().points();
         if(selected>=0&&selected<points.size()) {
-            V p=points.get(selected);number("X",119,Math.floor(p.x()),v->editPoint(v+.5,null,null));number("Y",143,Math.floor(p.y()),v->editPoint(null,v+.5,null));number("Z",167,Math.floor(p.z()),v->editPoint(null,null,v+.5));
+            V p=points.get(selected);number("X",119,Math.floor(p.x()),v->editPoint(v+.5,null,null));if(!settings().contains(RailLaneLevel.Y))number("Y",143,Math.floor(p.y()),v->editPoint(null,v+.5,null));number("Z",167,Math.floor(p.z()),v->editPoint(null,null,v+.5));
         }
-        number("新点 Y",195,Math.floor(firstY),v->firstY=Math.floor(v)+.5);
+        if(!settings().contains(RailLaneLevel.Y))number("新点 Y",195,Math.floor(firstY),v->firstY=Math.floor(v)+.5);
         button("编辑撤销",8,222,(panel-20)/2,()->{restoreEdit(false);});button("编辑重做",panel/2+2,222,(panel-20)/2,()->{restoreEdit(true);});
         button("清空草稿路径",8,246,panel-16,()->{change(doc.state().points(List.of()));selected=-1;drawing=true;rebuild();});
         button("等高距："+contour+"m",8,270,panel-16,()->{contour=switch(contour){case 2->5;case 5->10;case 10->20;default->2;};rebuild();});
@@ -255,6 +302,12 @@ public final class RailMapScreen extends Screen {
     }
     private void addLeg(boolean arc){try{spec(t->{var legs=t.getList("Legs",10);var n=new CompoundTag();n.putBoolean("Arc",arc);n.putDouble("Length",legLength);n.putDouble("Angle",legAngle);n.putDouble("Radius",doc.state().alignment().radius());n.putDouble("Transition",doc.state().alignment().transition());legs.add(n);t.put("Legs",legs);});rebuild();}catch(RuntimeException ex){message=ex.getMessage();}}
     private void gradeOptions() {
+        if(settings().contains(RailLaneLevel.Y)){
+            button("转为独立纵断",8,67,panel-16,()->{
+                var next=settings();alignStoredPoints(next);next.remove(RailLaneLevel.Y);keepView(next);
+            });
+            return;
+        }
         var a=doc.state();number("首段 ‰",67,a.grade(),v->{var s=doc.state();var spec=s.alignment();if(!spec.grades().isEmpty()){var t=RailAlignmentIO.save(spec);t.getList("Grades",10).getCompound(0).putDouble("Grade",v);spec=RailAlignmentIO.load(t);}change(new RailMapDocument.State(s.points(),spec,v,s.cant(),s.overrideGrade(),s.snap()));});
         button(a.overrideGrade()?"贝塞尔指定坡度：开":"贝塞尔指定坡度：关",8,91,panel-16,()->{var s=doc.state();change(new RailMapDocument.State(s.points(),s.alignment(),s.grade(),s.cant(),!s.overrideGrade(),s.snap()));rebuild();});
         number("起点 Y",119,a.points().isEmpty()?Math.floor(firstY):Math.floor(a.points().getFirst().y()),v->{firstY=Math.floor(v)+.5;if(!doc.state().points().isEmpty()){var p=new ArrayList<>(doc.state().points());var f=p.getFirst();p.set(0,new V(f.x(),firstY,f.z()));change(doc.state().points(p));}});
@@ -646,7 +699,11 @@ public final class RailMapScreen extends Screen {
         return String.join(",",ids);
     }
     private void laneOptions(){
-        button("保存单线轨基",8,62,(panel-20)/2,()->{message=host.saveTemplate("Base",false);anchorCache.clear();lastProject=null;routeBounds=host.bounds();updateGeometry(true);});
+        button("保存单线轨基",8,62,(panel-20)/2,()->{
+            message=host.saveTemplate("Base",false);var draft=settings();
+            alignStoredPoints(draft);doc.navigate(draft);
+            anchorCache.clear();lastProject=null;routeBounds=host.bounds();updateGeometry(true);
+        });
         button("新建轨道",panel/2+2,62,(panel-20)/2,this::newLane);
         button("平行复制",8,86,(panel-20)/2,()->{keepView(RailProject.parallel(settings(),laneCount,laneSpacing));fit();});
         button("股数 "+laneCount+" · "+fmt(laneSpacing)+"m",panel/2+2,86,(panel-20)/2,()->{parallelOptions=!parallelOptions;rebuild();});
@@ -683,6 +740,9 @@ public final class RailMapScreen extends Screen {
                 draftOverhead=null;projectScene=null;message="已删除第 "+(id+1)+" 股及其关联草稿";
             });y+=22;
         }
+        var level=defaultLaneLevel(draft);
+        var input=field("轨面 Y",y+3,level==null?"":fmt(level),unused->{});
+        button("统一轨面高度",8,y+25,panel-16,()->setLaneLevel(Double.parseDouble(input.getValue())));
     }
     private void fileOptions() {
         field("路径编号",345,batchIds,s->batchIds=s);
@@ -704,7 +764,7 @@ public final class RailMapScreen extends Screen {
         if(!tiles.dimension.toString().equals(tag.getString("RailDimension")))throw new IllegalArgumentException("线路文件维度不匹配");
         var project=tag.getCompound(RailProject.KEY);
         if(project.contains("XaeroMix"))xaeroMix=Math.clamp(project.getInt("XaeroMix"),0,100);
-        historyNodes=Set.of();switchDraft(tag);message="已读取线路，应用后同步钢笔";
+        tag=tag.copy();alignStoredPoints(tag);historyNodes=Set.of();switchDraft(tag);message="已读取线路，应用后同步钢笔";
     }
     private void listFiles(){try{if(!Files.isDirectory(directory())){files=List.of();return;}try(var list=Files.list(directory())){files=list.map(p->p.getFileName().toString()).filter(s->s.endsWith(".snbt")).sorted().limit(128).map(s->s.substring(0,s.length()-5)).toList();}}catch(IOException e){message=e.getMessage();}}
     private CompoundTag settings(){var tag=doc.encode(tiles.dimension.toString());tag.putInt("RailSelectedBend",Math.clamp(selected,1,14));var project=tag.getCompound(RailProject.KEY);project.putInt("XaeroMix",xaeroMix);tag.put(RailProject.KEY,project);return tag;}
@@ -728,19 +788,27 @@ public final class RailMapScreen extends Screen {
         if(branchDrawing()&&doc.state().points().size()==1){path=null;polyline=List.of();geometryError="";return;}
         try{path=host.path(current);var line=new ArrayList<V>();int n=Math.max(2,Math.min(4096,(int)Math.ceil(path.length())));for(int i=0;i<=n;i++)line.add(mapAxis.at(path,path.length()*i/n));polyline=List.copyOf(line);handles.put(doc.activeId(),RailMapPoint.handles(doc.activeId(),current,path,mapAxis));geometryError="";}catch(RuntimeException e){path=null;polyline=List.of();geometryError=e.getMessage();}}
     private void fit(){updateGeometry(true);var p=new ArrayList<>(polyline.isEmpty()?doc.state().points():polyline);inactiveLines.values().forEach(p::addAll);if(p.isEmpty())return;double x1=p.stream().mapToDouble(V::x).min().orElse(0),x2=p.stream().mapToDouble(V::x).max().orElse(0),z1=p.stream().mapToDouble(V::z).min().orElse(0),z2=p.stream().mapToDouble(V::z).max().orElse(0);view=new View((x1+x2)/2,(z1+z2)/2,Math.clamp(Math.min(mapW/Math.max(64,x2-x1+48),mapH/Math.max(64,z2-z1+48)),.02,16));}
-    @Override public void tick(){if(!tiles.valid()){onClose();return;}host.refresh();updateGeometry(false);if(nodeRefresh++%20==0)refreshNodes();visible=view.visible(mapW,mapH);tiles.tick(visible);if(buildButton!=null)buildButton.active=path!=null&&applied==doc.revision();}
+    @Override public void tick(){if(!tiles.valid()){onClose();return;}host.refresh();updateGeometry(false);if(nodeRefresh++%20==0)refreshNodes();visible=view.visible(mapW,mapH);colorTiles=xaeroMix==0?List.of():view.colors(mapW,mapH,minecraft.getWindow().getGuiScale());tiles.tick(visible,colorTiles);if(buildButton!=null)buildButton.active=path!=null&&applied==doc.revision();}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partial) {
         if(scene){super.render(g,mouseX,mouseY,partial);g.drawString(font,spanIndex<0?"绿：伸缩横梁　蓝：网架　黄：接触线":spanLabel(),8,34,0xffffffff,true);return;}
         g.fill(0,0,width,height,0xff202124);g.fill(4,57,panel,height-42,new int[]{0xff293139,0xff302e39,0xff293530,0xff373229,0xff2e352c,0xff2a3039}[tab]);g.fill(mapX,mapY,mapX+mapW,mapY+mapH,0xff30312e);
         g.enableScissor(mapX,mapY,mapX+mapW,mapY+mapH);
         for(var key:visible){var tile=tiles.cache.get(key);if(tile==null)continue;var a=screen(key.originX(),key.originZ());int x=(int)Math.floor(a.x()),y=(int)Math.floor(a.z()),size=(int)Math.ceil(key.span()*view.scale())+1;g.blit(tile.texture,x,y,size,size,0,0,32,32,32,32);
-            var overlay=tiles.overlay(key);
-            if(xaeroMix>0&&overlay!=null){
-                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-                g.setColor(1,1,1,xaeroMix/100f);
-                g.blit(overlay,x,y,size,size,0,0,32,32,32,32);
-                g.setColor(1,1,1,1);
+        }
+        boolean drewXaero=false;
+        if(xaeroMix>0){
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();g.setColor(1,1,1,xaeroMix/100f);
+            int side=RailMapSource.COLOR_SIDE;
+            for(var key:colorTiles){
+                var overlay=tiles.overlay(key);if(overlay==null)continue;drewXaero=true;
+                var a=screen(key.originX(),key.originZ());var b=screen(key.originX()+key.span(),key.originZ()+key.span());
+                int x=(int)Math.floor(a.x()),y=(int)Math.floor(a.z());
+                g.blit(overlay,x,y,(int)Math.floor(b.x())-x,(int)Math.floor(b.z())-y,0,0,side,side,side,side);
             }
+            g.setColor(1,1,1,1);
+        }
+        for(var key:visible){
+            var tile=tiles.cache.get(key);if(tile==null)continue;
             for(var c:tile.contours(contour)){var p=screen(key.originX()+c.x1(),key.originZ()+c.z1());var q=screen(key.originX()+c.x2(),key.originZ()+c.z2());line(g,p.x(),p.z(),q.x(),q.z(),c.height()%(contour*5)==0?0xffb7b797:0x887b896e,1);}
         }
         List<V> hoveredTrack=null;
@@ -814,7 +882,8 @@ public final class RailMapScreen extends Screen {
         }
         RailPlan.Conflict hovered=null;var conflicts=conflicts();for(var c:conflicts){var p=screen(c.pos().getX()+.5,c.pos().getZ()+.5);if(!inside(p.x(),p.z()))continue;int x=(int)p.x(),y=(int)p.z();g.renderOutline(x-4,y-4,9,9,0xffff4e4e);line(g,x-3,y-3,x+4,y+4,0xffff4e4e,1);line(g,x-3,y+3,x+3,y-3,0xffff4e4e,1);if(inside(mouseX,mouseY)&&Math.hypot(mouseX-x,mouseY-y)<9)hovered=c;}
         if(minecraft.player!=null){var p=screen(minecraft.player.getX(),minecraft.player.getZ());g.fill((int)p.x()-2,(int)p.z()-2,(int)p.x()+3,(int)p.z()+3,0xff5bbdff);}
-        g.disableScissor();g.drawString(font,"N ↑  北 / -Z",mapX+8,mapY+7,0xfff1f1db,false);g.drawString(font,"采样 "+(visible.isEmpty()?view.step():visible.getFirst().step())+"m · 等高距 "+contour+"m",Math.max(mapX+110,width-175),mapY+7,0xfff1f1db,false);
+        g.disableScissor();g.drawString(font,"N ↑  北 / -Z",mapX+8,mapY+7,0xfff1f1db,false);String detail=(drewXaero?"Xaero "+colorTiles.getFirst().span()/RailMapSource.COLOR_SIDE+"m · ":"")+"等高距 "+contour+"m";
+        g.drawString(font,detail,width-16-font.width(detail),mapY+7,0xfff1f1db,false);
         double scale=Math.pow(10,Math.floor(Math.log10(100/view.scale())));int bar=(int)(scale*view.scale());g.fill(mapX+8,mapY+mapH-15,mapX+8+bar,mapY+mapH-13,0xffeee8c8);g.drawString(font,fmt(scale)+"m",mapX+10,mapY+mapH-27,0xffeee8c8,false);
         if(profileH>0)drawProfile(g,mouseX,mouseY);drawLabels(g);
         if(inside(mouseX,mouseY)){var p=view.world(mouseX-mapX,mouseY-mapY,mapW,mapH);short y=tiles.height(p.x(),p.z());String s=String.format(Locale.ROOT,"X %.0f  Z %.0f  地面 %s",p.x(),p.z(),y==RailMapGeometry.UNKNOWN?"未知":Short.toString(y));g.drawString(font,s,mapX+6,mapY+mapH-40,0xffffffff,false);}
@@ -865,18 +934,20 @@ public final class RailMapScreen extends Screen {
     private void drawLabels(GuiGraphics g){
         g.enableScissor(4,57,panel,height-42);
         if(tab==0&&branchDrawing()){g.drawWordWrap(font,Component.literal("在分岔点前方、所选一侧点击。继续点击可延长支线。"),10,122-sidebarScroll,panel-20,0xffd6e4e9);}
-        if(tab==0&&!branchDrawing()){label(g,"点 "+(selected+1)+" / "+doc.state().points().size()+"（最多16）",110);label(g,"X",123);label(g,"Y",147);label(g,"Z",171);label(g,"新点 Y",199);g.drawWordWrap(font,Component.literal("右键节点分岔，Shift 右拖节点移动。"),10,324-sidebarScroll,panel-20,0xffa9bdc2);}
+        if(tab==0&&!branchDrawing()){label(g,"点 "+(selected+1)+" / "+doc.state().points().size()+"（最多16）",110);label(g,"X",123);label(g,settings().contains(RailLaneLevel.Y)?"轨面 Y   "+fmt(settings().getDouble(RailLaneLevel.Y)):"Y",147);label(g,"Z",171);if(!settings().contains(RailLaneLevel.Y))label(g,"新点 Y",199);g.drawWordWrap(font,Component.literal("右键节点分岔，Shift 右拖节点移动。"),10,324-sidebarScroll,panel-20,0xffa9bdc2);}
         if(tab==5){
             int row=laneToolsY()+(parallelOptions?48:0)+73-sidebarScroll;
             for(var entry:RailProject.routes(settings()).entrySet()){
                 if(entry.getValue().contains("RailExisting"))continue;
                 g.fill(5,row+2,8,row+18,RailMapScene.color(entry.getKey()));row+=22;
             }
+            g.drawString(font,"轨面 Y",10,row+7,0xffcad6d1,false);
         }
         if(tab==5&&parallelOptions){label(g,"总股数",laneToolsY()+4);label(g,"中心间距",laneToolsY()+27);}
         if(tab==5&&dialOpen)drawDial(g);
         if(tab==1){label(g,"半径 m",117);label(g,"缓和长",168);if(doc.state().alignment().mode()==2){label(g,"起始档",220);label(g,"直线长",244);label(g,"弯道角",268);}else {label(g,"超高角",222);label(g,"超高渐变",274);}g.drawWordWrap(font,Component.literal("选中弯点可调半径。"),10,341-sidebarScroll,panel-20,0xffa9bdc2);}
-        if(tab==2){label(g,"首段 ‰",71);label(g,"起点 Y",123);label(g,"变坡里程",155);label(g,"变坡后 ‰",179);label(g,"竖曲线长",203);label(g,"超高角",303);label(g,"超高渐变",355);g.drawWordWrap(font,Component.literal("变坡里程按水平距离计算。"),10,382-sidebarScroll,panel-20,0xffa9bdc2);}
+        if(tab==2&&settings().contains(RailLaneLevel.Y))label(g,"工程轨面 Y "+fmt(settings().getDouble(RailLaneLevel.Y)),99);
+        if(tab==2&&!settings().contains(RailLaneLevel.Y)){label(g,"首段 ‰",71);label(g,"起点 Y",123);label(g,"变坡里程",155);label(g,"变坡后 ‰",179);label(g,"竖曲线长",203);label(g,"超高角",303);label(g,"超高渐变",355);g.drawWordWrap(font,Component.literal("变坡里程按水平距离计算。"),10,382-sidebarScroll,panel-20,0xffa9bdc2);}
         if(tab==4&&doc.bridge().enabled()){label(g,"最小退距",100);boolean fine=doc.bridge().precise();label(g,fine?"纵移（1/16 格）":"纵移（格）",124);label(g,fine?"横移（1/16 格）":"横移（格）",148);label(g,fine?"偏航（1/256 圈）":"偏航（度）",172);}
         if(tab==3){label(g,"路径编号",349);label(g,"工程路径 "+(doc.activeId()+1),252);label(g,"线路名",71);}
         g.disableScissor();
@@ -1053,6 +1124,11 @@ public final class RailMapScreen extends Screen {
         next.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.nodes(0)));
         next.put("RailAnchors",new RailAnchors(a,b).save());
         next.putBoolean("RailSnap",false);next.putBoolean("RailOverrideGrade",false);
+        var parent=RailProject.routes(project).get(first.lane());
+        if(parent.contains(RailLaneLevel.Y)&&(b==null||Math.abs(a.center().y()-b.center().y())<1e-6)){
+            next.putDouble(RailLaneLevel.Y,a.center().y());
+            next.putFloat("RailGrade",0);
+        }
         var baseline=first.drawingOrigin();
         double along=end.sub(baseline).dot(a.tangent());
         var target=b==null?new V(end.x(),baseline.y()+along*a.tangent().y(),end.z()):second.drawingOrigin();
@@ -1155,6 +1231,7 @@ public final class RailMapScreen extends Screen {
             var points=new ArrayList<>(doc.state().points());
             var at=selected>=0&&selected<points.size()?drawingOrigin():points.isEmpty()?null:points.getLast();
             var next=placementPoint(x,y,at);
+            if(points.isEmpty()&&(tab==5||settings().getBoolean("RailTrackAxis")&&doc.state().alignment().mode()==3)){firstLanePoint(next);return true;}
             boolean prepend=selected==0&&points.size()>1;
             if(at!=null&&mapAxis.lateral()!=0){
                 var direction=next.sub(at);

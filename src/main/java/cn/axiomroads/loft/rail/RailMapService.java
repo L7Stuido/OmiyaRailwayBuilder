@@ -4,7 +4,6 @@ import cn.axiomroads.loft.core.RailMapGeometry;
 import cn.axiomroads.loft.core.RailMapGeometry.Key;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.*;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -104,7 +103,7 @@ public final class RailMapService {
                 pos.setY(y);if(!work.level.mayInteract(work.player,pos))return;
                 var state=chunk.getBlockState(pos);
                 if(!state.getFluidState().isEmpty()) {if(water[i]==RailMapGeometry.UNKNOWN)water[i]=(short)(y+1);flags[i]|=2;}
-                if(state.isAir()||state.is(BlockTags.LEAVES)||state.is(BlockTags.LOGS)||state.canBeReplaced()||state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE,pos).isEmpty())continue;
+                if(!RailMapData.solidGround(state,pos))continue;
                 ground[i]=(short)(y+1);flags[i]|=1;return;
             }
             flags[i]|=4; // Unknown bare ground after a bounded descent, never invent terrain.
