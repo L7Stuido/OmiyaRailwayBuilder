@@ -11,6 +11,9 @@ config="axiom_connected_loft.mixins.json"
 [[mixins]]
 config="axiom_connected_loft.pw.mixins.json"
 requiredMods=["pantographsandwires"]
+[[mixins]]
+config="axiom_connected_loft.sable.mixins.json"
+requiredMods=["sable","pantographsandwires"]
 [[dependencies.axiom_connected_loft]]
 modId="neoforge"
 type="required"

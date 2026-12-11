@@ -11,6 +11,7 @@ import java.util.*;
 
 /** Broad phase for posed shapes extending outside their host cell, including across chunk boundaries. */
 public final class RailPoseSpace {
+    private static final boolean SABLE=net.neoforged.fml.ModList.get().isLoaded("sable");
     public interface OutlineQuery {boolean loft$isOutline();}
     private static final Map<Level,Index> LEVELS=Collections.synchronizedMap(new WeakHashMap<>());
     private static final class Index {
@@ -20,7 +21,9 @@ public final class RailPoseSpace {
         final Map<BlockPos,Set<BlockPos>> byHost=new HashMap<>();
         final Map<Long,Set<BlockPos>> arms=new HashMap<>();
         final Map<BlockPos,Long> armSections=new HashMap<>();
-        synchronized void replace(BlockPos host,RailPose pose,Set<BlockPos> touched,boolean arm){
+        final Map<Long,Set<BlockPos>> physicsSections=new HashMap<>();
+        final Set<BlockPos> dirtyPhysics=new HashSet<>();
+        synchronized void replace(BlockPos host,RailPose pose,Set<BlockPos> touched,boolean arm,boolean physics){
             var oldSection=armSections.remove(host);
             if(oldSection!=null){
                 var hosts=arms.get(oldSection);hosts.remove(host);
@@ -37,9 +40,23 @@ public final class RailPoseSpace {
                 var owners=cells.get(p);owners.remove(host);
                 if(owners.isEmpty()){cells.remove(p);sections.computeIfPresent(SectionPos.asLong(p),(key,count)->count==1?null:count-1);}
             }
-            if(touched.isEmpty())return;
-            byHost.put(host,touched);
+            if(!touched.isEmpty())byHost.put(host,touched);
             for(var p:touched)cells.computeIfAbsent(p,key->{sections.merge(SectionPos.asLong(key),1,Integer::sum);return new HashSet<>();}).add(host);
+            if(physics){
+                var changed=new HashSet<>(touched);
+                changed.add(host);
+                if(prior!=null)changed.addAll(prior);
+                dirtyPhysics.addAll(changed);
+                for(var p:changed){
+                    long section=SectionPos.asLong(p);
+                    if(cells.containsKey(p)||poses.containsKey(p))physicsSections.computeIfAbsent(section,k->new HashSet<>()).add(p);
+                    else if(physicsSections.containsKey(section)){
+                        var positions=physicsSections.get(section);
+                        positions.remove(p);
+                        if(positions.isEmpty())physicsSections.remove(section);
+                    }
+                }
+            }
         }
         synchronized RailPose pose(BlockPos host){return poses.get(host);}
         synchronized boolean section(int x,int y,int z){return sections.containsKey(SectionPos.asLong(x,y,z));}
@@ -87,7 +104,26 @@ public final class RailPoseSpace {
         var state=chunk.getBlockState(host);
         if(!(state.getBlock() instanceof RailPoseStore.Rotatable))pose=null;
         var shape=pose==null?Shapes.empty():pose.shape(state.getShape(EmptyBlockGetter.INSTANCE,host));
-        index.replace(host,pose,cells(host,shape),pose!=null&&RailPWConfig.isCantilever(state));
+        index.replace(host,pose,cells(host,shape),pose!=null&&RailPWConfig.isCantilever(state),SABLE&&!level.isClientSide());
+    }
+    static Set<BlockPos> physicsSection(Level level,long section){
+        var index=LEVELS.get(level);
+        if(index==null)return Set.of();
+        synchronized(index){return Set.copyOf(index.physicsSections.getOrDefault(section,Set.of()));}
+    }
+    static boolean hasPhysicsCell(Level level,BlockPos pos){
+        var index=LEVELS.get(level);
+        if(index==null)return false;
+        synchronized(index){return index.cells.containsKey(pos)||index.poses.containsKey(pos);}
+    }
+    static Set<BlockPos> drainPhysicsChanges(Level level){
+        var index=LEVELS.get(level);
+        if(index==null)return Set.of();
+        synchronized(index){
+            if(index.dirtyPhysics.isEmpty())return Set.of();
+            var changes=Set.copyOf(index.dirtyPhysics);
+            index.dirtyPhysics.clear();return changes;
+        }
     }
     public static Set<BlockPos> nearbyArms(Level level,Vec3 from,Vec3 to){
         var index=LEVELS.get(level);return index==null?Set.of():index.nearbyArms(from,to);

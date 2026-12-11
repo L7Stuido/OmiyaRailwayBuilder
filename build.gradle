@@ -30,7 +30,7 @@ def railxJar = file("${gameMods}/railx-${railxVersion}.jar")
 if (!railxJar.isFile()) throw new GradleException("Missing RailX ${railxVersion} in ${gameMods}")
 def sableJar = fileTree(dir: gameMods, include: 'sable-neoforge-*.jar').singleFile
 def extractSable = tasks.register('extractSableCompileApi', Sync) {
-    from(zipTree(sableJar)) { include 'META-INF/jarjar/sable-companion-common-*.jar' }
+    from(zipTree(sableJar)) { include 'META-INF/jarjar/sable-companion-common-*.jar', 'META-INF/jarjar/*sable_rapier*.jar' }
     into(layout.buildDirectory.dir('sable-compile-api'))
 }
 def extractCreate = tasks.register('extractCreateCompileApi', Sync) {
@@ -104,8 +104,9 @@ tasks.named("jar", Jar) { manifest.attributes("Implementation-Version": project.
 if (providers.gradleProperty('railIntegration').isPresent()) {
     def withoutPW = providers.gradleProperty('railWithoutPW').isPresent()
     def pwCeeOverlap = providers.gradleProperty('railPWCEEOverlap').isPresent()
+    def sablePhysics = providers.gradleProperty('railSablePhysics').isPresent()
     if (withoutPW && pwCeeOverlap) throw new GradleException('P&W/CEE overlap fixture requires P&W')
-    def railTestDirectory = withoutPW ? 'build/rail-gametest-without-pw' : pwCeeOverlap ? 'build/rail-gametest-pw-cee' : 'build/rail-gametest'
+    def railTestDirectory = sablePhysics ? 'build/rail-gametest-sable' : withoutPW ? 'build/rail-gametest-without-pw' : pwCeeOverlap ? 'build/rail-gametest-pw-cee' : 'build/rail-gametest'
     def cachedUserdev = fileTree(dir: gradle.gradleUserHomeDir.toString() + '/caches/modules-2/files-2.1/net.neoforged/neoforge/' + providers.gradleProperty('neoforge_version').get(), include: '**/*-userdev.jar').singleFile
     def runConfig = tasks.register('extractIntegrationRunConfig', Sync) {
         from(zipTree(cachedUserdev)) { include 'config.json' }
@@ -115,6 +116,10 @@ if (providers.gradleProperty('railIntegration').isPresent()) {
     dependencies.add('neoForgeConfigOnly', files(runConfig.map { new File(it.destinationDir, 'config.json') }))
     sourceSets { integration { compileClasspath += sourceSets.main.output + configurations.compileClasspath
         runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath } }
+    if (sablePhysics) {
+        sourceSets.integration.java.setSrcDirs(['src/sableIntegration/java'])
+        sourceSets.integration.java.destinationDirectory.set(layout.buildDirectory.dir('classes/java/sableIntegration'))
+    }
     if (withoutPW) sourceSets.integration.java.exclude('**/RailPWGameTests.java', '**/RailStationGameTests.java', '**/RailLongBuildTests.java', '**/RailPaverGameTests.java')
     // A separate test-only mod reproduces compatibility interfaces without patching
     // installed mods or shipping any test mixin in the release artifact.
@@ -134,6 +139,7 @@ if (providers.gradleProperty('railIntegration').isPresent()) {
         } }
     }
     dependencies {
+        if (sablePhysics) runtimeOnly files(sableJar)
         runtimeOnly files(createJar, railxJar,
             gameMods + '/electroenergetics-1.21.1-1.2.0-127.jar', gameMods + '/kotlinforforge-5.11.0-all.jar')
         runtimeOnly files(fileTree(dir: gameMods, include: 'RailxOmiyaPlus-*.jar').singleFile)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路施工总教程 · Connected Loft alpha.52</title>
+<title>铁路施工总教程 · Connected Loft alpha.53</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.52</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.53</p>
 <h1>铁路施工总教程</h1>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
 <p>两个入口都在同一张地图里。打开 <strong>Axiom → 钢笔工具 → 形状 → 铁路</strong>，点<strong>「二维地图（全屏定线）」</strong>。</p>
@@ -38,7 +38,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.52。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.53。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
@@ -132,6 +132,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </details>
 <details id="bridge"><summary>让 P&amp;W 柱脚落在桥面内，建好后重新接线</summary>
 <p>想先换一侧立柱，可在「网架」切换「网架侧别」，左右以从起点驶向终点为准。只调某一架时选中它的柱脚。整排都需贴桥缘时，点「启用脚座微调」，设置「最小退距」，即脚座到桥边想保留的距离。</p>
+<p>使用 Sable 2.0.6 时，精调过的 P&amp;W 横梁和立柱会按调整后的位置参与刚体碰撞。已有网架在服务器更新到 alpha.53 并重新加载区块后自动生效，无需拆架重建。</p>
 <p>切到「整架精调」，选左脚或右脚作旋转轴。横移、纵移每档 1/16 格，偏航每档 1/256 圈。横移范围 ±1 格，纵移范围 ±4 格。脚座悬出时工具会在可调范围内纠正整架。在三维预览同时看两端脚座余量与接触线横偏。仍悬出时，改柱位、架宽或模板后再查这一跨。</p>
 <p>施工后用 P&amp;W 线盘选好线型，对准可见腕臂或绝缘子，看到选框落在模型上，再依次右键两个兼容接点。若先选中了桥体，换个角度瞄准露出的臂身。</p>
 <figure><img src="rail-guide-assets/alpha36-posed-arm.png" loading="lazy" alt="桥上 P&amp;W 立柱与伸出的腕臂"><figcaption>重接线时可以瞄准伸出的腕臂，避开柱脚旁的桥体。</figcaption></figure>
