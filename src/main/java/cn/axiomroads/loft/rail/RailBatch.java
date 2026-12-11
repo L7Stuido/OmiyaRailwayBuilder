@@ -6,7 +6,6 @@ import static cn.axiomroads.loft.core.RailPath.require;
 
 /** Resolve draft junctions against the selected main lines before any world writes. */
 final class RailBatch {
-    static final int LIMIT=8;
     private static boolean sharedBed(RailPlan a,RailPlan b,BlockPos pos){
         var state=a.blocks.get(pos);
         return state!=null&&state.equals(b.blocks.get(pos))&&RailPlan.ordinary(state)&&!state.hasBlockEntity()
@@ -15,7 +14,7 @@ final class RailBatch {
             &&Objects.equals(a.pavingMaterials.get(pos),b.pavingMaterials.get(pos));
     }
     static RailPlan compile(List<RailRequest> requests){
-        require(requests.size()>=2&&requests.size()<=LIMIT,"合并施工请选择 2～8 条路径");
+        require(requests.size()>=2,"合并施工请至少选择两条路径");
         var occupied=new HashSet<BlockPos>();RailPlan combined=null;
         var remaining=new LinkedHashMap<RailPlan,RailRequest>();
         long plannedBlocks=0;

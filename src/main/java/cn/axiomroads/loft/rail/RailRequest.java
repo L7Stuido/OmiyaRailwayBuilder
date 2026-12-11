@@ -48,17 +48,23 @@ public record RailRequest(List<RailPath.V> controls,RailTemplate base,RailTempla
     public int depth(){return base.depth();}
     public boolean separatePoles(){return pole!=null;}
     public void write(FriendlyByteBuf b) {
+        write(b,t->t.write(b));
+    }
+    void write(FriendlyByteBuf b,java.util.function.Consumer<RailTemplate> template) {
         b.writeVarInt(controls.size());
         for(var p:controls) { b.writeDouble(p.x());b.writeDouble(p.y());b.writeDouble(p.z()); }
-        base.write(b);b.writeBoolean(pole!=null);if(pole!=null)pole.write(b);
+        template.accept(base);b.writeBoolean(pole!=null);if(pole!=null)template.accept(pole);
         b.writeDouble(span);b.writeInt(poleHeight);b.writeBoolean(snap);
         b.writeBoolean(overrideGrade);b.writeDouble(grade);b.writeDouble(cant);b.writeBoolean(wires);b.writeBoolean(repair);b.writeBoolean(tunnel);paving.write(b);b.writeNbt(RailAlignmentIO.save(alignment));b.writeNbt(anchors.save());vegetation.write(b);b.writeNbt(placement.save());
     }
     public static RailRequest read(FriendlyByteBuf b) {
+        return read(b,()->RailTemplate.read(b));
+    }
+    static RailRequest read(FriendlyByteBuf b,java.util.function.Supplier<RailTemplate> template) {
         int n=b.readVarInt(); require(n>=2&&n<=16,"控制点数量超限");
         List<RailPath.V> c=new ArrayList<>();
         for(int i=0;i<n;i++) c.add(new RailPath.V(b.readDouble(),b.readDouble(),b.readDouble()));
-        var base=RailTemplate.read(b);var pole=b.readBoolean()?RailTemplate.read(b):null;
+        var base=template.get();var pole=b.readBoolean()?template.get():null;
         return new RailRequest(c,base,pole,b.readDouble(),b.readInt(),b.readBoolean(),b.readBoolean(),b.readDouble(),b.readDouble(),b.readBoolean(),b.readBoolean(),b.readBoolean(),RailPaving.read(b),RailAlignmentIO.load(b.readNbt()),RailAnchors.load(b.readNbt()),RailVegetation.Options.read(b),RailPlacement.load(b.readNbt()));
     }
 }

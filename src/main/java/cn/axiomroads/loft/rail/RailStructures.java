@@ -290,6 +290,13 @@ final class RailStructures {
             }
         }
     }
+    private double poleHeight(){
+        var datum=request.pole().referenceRailY();
+        if(datum==null)return request.poleHeight();
+        // Design paths run through voxel centres; a surveyed path runs on the rail surface.
+        double trackOffset=request.placement().route().active()?.5:plan.trackLift;
+        return request.poleHeight()+trackOffset-datum;
+    }
     private void repeatPoles() {
         var pole=layout(request.pole()).template();
         for(var s:pole.seeds()){validateSeed(s);require(!(s.state().getBlock() instanceof ITrackBlock),"网架模板不应包含轨道；请把轨道保存在轨基模板中");}
@@ -306,10 +313,10 @@ final class RailStructures {
         }
         require(ports.size()==1||ports.size()==lanes.size(),"网架端子应为一个（逐线复制），或与轨道条数一致");
         List<Binding> bindings=new ArrayList<>();
-        if(ports.size()==1)for(var lane:lanes)bindings.add(new Binding(lane.x()+lane.offsetX()-request.base().pivot()-ports.getFirst().x(),lane.y()+lane.offsetY()+request.poleHeight()));
+        if(ports.size()==1)for(var lane:lanes)bindings.add(new Binding(lane.x()+lane.offsetX()-request.base().pivot()-ports.getFirst().x(),lane.y()+lane.offsetY()+poleHeight()));
         else {
             var first=lanes.getFirst();var port=ports.getFirst();
-            var binding=new Binding(first.x()+first.offsetX()-request.base().pivot()-port.x(),first.y()+first.offsetY()+request.poleHeight());
+            var binding=new Binding(first.x()+first.offsetX()-request.base().pivot()-port.x(),first.y()+first.offsetY()+poleHeight());
             for(int i=1;i<lanes.size();i++) {
                 var lane=lanes.get(i);var p=ports.get(i);
                 require(Math.abs(p.x()+binding.x-(lane.x()+lane.offsetX()-request.base().pivot()))<.001,"门架端子间距与轨道线间距不符，请修改网架模板");
@@ -375,7 +382,7 @@ final class RailStructures {
         var stations=new TreeSet<Double>();stations.add(0.0);stations.add(plan.path.length());
         for(double s=request.span();s<=plan.path.length()-2;s+=request.span())stations.add(s);
         if(paths.size()==1&&ports.size()==1){
-            var binding=new Binding(-xs.getFirst(),request.poleHeight());var extra=new ArrayList<Double>();
+            var binding=new Binding(-xs.getFirst(),poleHeight());var extra=new ArrayList<Double>();
             double from=0;
             for(double to:stations)if(to>from){fitPoleSpan(pole,binding,ports,from,to,extra,0);from=to;}
             stations.addAll(extra);
@@ -441,13 +448,13 @@ final class RailStructures {
                             .thenComparingInt(s->order*s.z()).thenComparingInt(RailRequest.Seed::y)).toList();
                     for(int j=0;j<utilities.size();j++)sockets.put(utilities.get(j).pos(),new RailPortalSpan.Socket(-1,j));
                     sockets.put(seed.pos(),new RailPortalSpan.Socket(lane.id(),seed.x()));frameSockets=sockets;
-                    double position=station;var binding=new Binding(lane.lateral()-contact+frameShift,lane.height()+request.poleHeight());
+                    double position=station;var binding=new Binding(lane.lateral()-contact+frameShift,lane.height()+poleHeight());
                     if(individual!=null){
                         position=original+individual.along();
                         require(position>=0&&position<=plan.path.length()&&position>=lastSplit.getOrDefault(lane.id(),-2.0)+1,"柱位越过区间或相邻立柱");
                         var track=paths.get(lane.id());var center=track.at(peerStation(track,position));var base=plan.path.at(position);
                         require(Math.abs(center.sub(base).dot(plan.path.frame(position,0,0,false,0).tangent()))<=1,"柱位超出本股道");
-                        binding=new Binding(lateral(position,center)-contact+frameShift,center.y()-base.y()+request.poleHeight());
+                        binding=new Binding(lateral(position,center)-contact+frameShift,center.y()-base.y()+poleHeight());
                     }
                     if(ports.size()==1&&RailPWConfig.isCantilever(seed.state())&&edit==null){
                         // At a turnout two independent masts can land on the same native connector.
@@ -459,7 +466,7 @@ final class RailStructures {
                             if(trial<0||trial>plan.path.length()||trial<last+1)continue;
                             var center=track.at(peerStation(track,trial));var base=plan.path.at(trial);
                             if(Math.abs(center.sub(base).dot(plan.path.frame(trial,0,0,false,0).tangent()))>1)continue;
-                            var candidate=new Binding(lateral(trial,center)-contact,center.y()-base.y()+request.poleHeight());
+                            var candidate=new Binding(lateral(trial,center)-contact,center.y()-base.y()+poleHeight());
                             if(!mastSpace(template,candidate,trial))continue;
                             position=trial;binding=candidate;break;
                         }
@@ -481,7 +488,7 @@ final class RailStructures {
                 }
                 int foot=edit==null?0:edit.foot();
                 var module=RailPortalSpan.fit(portal,portalRow,lanes,portalSeeds,portalXs,foot,edit==null?0:edit.width());
-                var binding=new Binding(module.offset(),lanes.getFirst().height()+request.poleHeight());
+                var binding=new Binding(module.offset(),lanes.getFirst().height()+poleHeight());
                 if(edit==null&&plan.surveyDeck()&&!supported(module.template(),binding,station)){
                     for(int move:new int[]{1,-1,2,-2,3,-3,4,-4}){
                         RailPortalSpan.Module trial;

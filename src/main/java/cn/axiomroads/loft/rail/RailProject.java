@@ -10,23 +10,21 @@ import static cn.axiomroads.loft.core.RailPath.require;
 /** PathTool owns only the active path. Inactive paths are flat settings records, never nested projects. */
 final class RailProject {
     static final String KEY="RailProject";
-    private static final int LIMIT=32;
+    static final int FILE_BYTES=1_048_576;
     static int active(CompoundTag draft){return draft.getCompound(KEY).getInt("Active");}
     static ListTag others(CompoundTag draft){return draft.getCompound(KEY).getList("Routes",Tag.TAG_COMPOUND);}
     static CompoundTag load(CompoundTag tag){
         var routes=tag.getList("Routes",Tag.TAG_COMPOUND);var ids=new HashSet<Integer>();
-        require(routes.size()<LIMIT,"工程路径数量超限");
         ids.add(tag.getInt("Active"));
         for(var value:routes){var entry=(CompoundTag)value;
             require(ids.add(entry.getInt("Id"))&&entry.contains("Settings",Tag.TAG_COMPOUND)&&!entry.getCompound("Settings").contains(KEY),"工程路径编号重复或格式无效");
         }
-        for(int id:ids)require(id>=0&&id<LIMIT,"工程路径编号无效");
+        for(int id:ids)require(id>=0&&id<Integer.MAX_VALUE,"工程路径编号无效");
         return tag.copy();
     }
     static CompoundTag slot(CompoundTag draft,int target,boolean fresh){
         int old=active(draft);
         var records=(ListTag)others(draft).copy();
-        require(records.size()<LIMIT-1||!fresh,"一个工程最多 32 条路径");
         CompoundTag result;
         if(fresh){
             var occupied=routes(draft).keySet();
@@ -109,17 +107,20 @@ final class RailProject {
     /** Offset the control polygon using the intersection of adjacent parallel tangents. */
     static CompoundTag parallel(CompoundTag draft,int count,double spacing){
         var state=RailMapDocument.decode(draft);
-        require(count>=2&&count<=8&&Double.isFinite(spacing)&&spacing>=2&&spacing<=32,"股数 2～8，间距 2～32 格");
+        require(count>=2&&Double.isFinite(spacing)&&spacing>=2&&spacing<=32,"至少 2 股，间距 2～32 格");
         require(state.points().size()>=2&&state.alignment().mode()!=2&&!draft.contains("RailExisting")
             &&!RailAnchors.load(draft.getCompound("RailAnchors")).any(),"请用未接线的控制点线路作基准");
         var source=state.points();
-        int original=active(draft);
-        var next=draft;
+        var next=draft.copy();
+        var project=next.getCompound(KEY);
+        var records=others(next);
+        var occupied=routes(draft).keySet();
+        var prototype=new CompoundTag();
+        for(String key:draft.getAllKeys())if(!key.equals(KEY))prototype.put(key,draft.get(key).copy());
+        prototype.put("RailAnchors",new CompoundTag());prototype.remove("RailSpanGroup");
+        int id=0;
+        long fileBytes=draft.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
         for(int lane=1;lane<count;lane++){
-            next=slot(next,0,true);
-            if(draft.contains(RailLaneLevel.Y))next.putDouble(RailLaneLevel.Y,draft.getDouble(RailLaneLevel.Y));
-            next.putBoolean("RailTrackAxis",draft.getBoolean("RailTrackAxis"));
-            next.put("RailAlignment",draft.getCompound("RailAlignment").copy());
             var points=new ArrayList<V>();
             for(int i=0;i<source.size();i++){
                 var p=source.get(i);
@@ -132,11 +133,17 @@ final class RailProject {
                 require(divisor>.1,"折返点不能生成平行股道");
                 points.add(p.add(n1.add(n2).mul(lane*spacing/divisor)));
             }
-            var copy=new RailMapDocument(next);
-            copy.change(copy.state().points(points));
-            next=copy.encode(draft.getString("RailDimension"));
+            var copy=new RailMapDocument(prototype);
+            copy.change(state.points(points));
+            while(occupied.contains(id))id++;
+            var entry=new CompoundTag();entry.putInt("Id",id++);
+            entry.put("Settings",copy.encode(draft.getString("RailDimension")));
+            fileBytes+=entry.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length+1;
+            require(fileBytes<=FILE_BYTES,"平行复制后的工程超过线路文件的 1 MiB 容量");
+            records.add(entry);
         }
-        return slot(next,original,false);
+        project.put("Routes",records);next.put(KEY,project);
+        return next;
     }
     static void linkBranch(CompoundTag branch,int parent){
         var project=branch.getCompound(KEY);var links=project.getCompound("Parents");
@@ -154,16 +161,17 @@ final class RailProject {
         return connected(project,project.getInt("Active"));
     }
     static SortedSet<Integer> connected(CompoundTag project,int root){
-        var ids=new TreeSet<Integer>();ids.add(root);
-        for(int i=0;i<LIMIT;i++){
-            int n=ids.size();
-            for(var links:List.of(project.getCompound("Parents"),project.getCompound("EndParents")))for(int child=0;child<LIMIT;child++){
-                String key=Integer.toString(child);if(!links.contains(key,Tag.TAG_INT))continue;
-                int parent=links.getInt(key);require(parent>=0&&parent<LIMIT&&parent!=child,"工程分岔父路径编号无效");
-                if(ids.contains(child)||ids.contains(parent)){ids.add(child);ids.add(parent);}
-            }
-            if(ids.size()==n)break;
+        var neighbours=new HashMap<Integer,List<Integer>>();
+        for(var links:List.of(project.getCompound("Parents"),project.getCompound("EndParents")))for(String key:links.getAllKeys()){
+            int child=Integer.parseInt(key),parent=links.getInt(key);
+            require(links.contains(key,Tag.TAG_INT)&&child>=0&&parent>=0&&child!=parent,"工程分岔父路径编号无效");
+            neighbours.computeIfAbsent(parent,k->new ArrayList<>()).add(child);
+            neighbours.computeIfAbsent(child,k->new ArrayList<>()).add(parent);
         }
+        var ids=new TreeSet<Integer>();ids.add(root);
+        var queue=new ArrayDeque<Integer>();queue.add(root);
+        while(!queue.isEmpty())for(int id:neighbours.getOrDefault(queue.removeFirst(),List.of()))
+            if(ids.add(id))queue.addLast(id);
         return ids;
     }
     static CompoundTag next(CompoundTag draft){

@@ -17,16 +17,22 @@ record RailSpanGroup(List<RailExistingRoute> peers, boolean split, int row,Map<I
         Frame {require(foot>=-4&&foot<=4&&width>=-16&&width<=32&&along>=-24&&along<=24,"柱位 ±4 格，架宽调整 −16～32 格，纵移 ±24 格");}
     }
     // Section edits use 0..4095. Independent masts in the same section have their own keys.
-    static int mastKey(int section,int lane){return lane<0?section:4096+section*RailBatch.LIMIT+lane;}
+    private static final int SECTIONS=4096, LEGACY_LANES=8, EDGE_BUDGET=1024;
+    static int mastKey(int section,int lane){
+        if(lane<0)return section;
+        if(lane<LEGACY_LANES)return SECTIONS+section*LEGACY_LANES+lane;
+        // Keep all alpha.48 keys; additional lanes occupy consecutive blocks of section IDs.
+        return SECTIONS*(1+lane)+section;
+    }
     RailSpanGroup(List<RailExistingRoute> peers,boolean split,int row){this(peers,split,row,Map.of(),0);}
     RailSpanGroup signed(long value){return new RailSpanGroup(peers,split,row,frames,value);}
 
     static final RailSpanGroup EMPTY=new RailSpanGroup(List.of(),false,-1);
     RailSpanGroup {
         peers=List.copyOf(peers);frames=Map.copyOf(frames);
-        require(frames.size()<=1024&&frames.keySet().stream().allMatch(i->i>=0&&i<mastKey(4096,0)),"逐架调整数量超限");
-        require(peers.size()<RailBatch.LIMIT&&row>=-1&&row<4096,"跨股道参数超限");
-        require(peers.stream().allMatch(RailExistingRoute::active)&&peers.stream().mapToInt(r->r.edges().size()).sum()<=1024,"跨股道参考数据超限");
+        require(frames.size()<=1024&&frames.keySet().stream().allMatch(i->i>=0&&i<mastKey(0,EDGE_BUDGET+1)),"逐架调整数量超限");
+        require(row>=-1&&row<SECTIONS,"横杆行号超限");
+        require(peers.stream().allMatch(RailExistingRoute::active)&&peers.stream().mapToLong(r->r.edges().size()).sum()<=EDGE_BUDGET,"跨股道参考数据超限");
     }
     CompoundTag save(){
         var tag=new CompoundTag();var list=new ListTag();
@@ -43,9 +49,13 @@ record RailSpanGroup(List<RailExistingRoute> peers, boolean split, int row,Map<I
     static RailSpanGroup load(CompoundTag tag){
         if(tag.isEmpty())return EMPTY;
         var list=tag.getList("Peers",Tag.TAG_LIST);
-        require(list.size()<RailBatch.LIMIT,"跨股道数量超限");
         var routes=new ArrayList<RailExistingRoute>();
-        for(var entry:list)routes.add(RailExistingRoute.load((ListTag)entry));
+        long edges=0;
+        for(var entry:list){
+            var route=(ListTag)entry;edges+=route.size();
+            require(!route.isEmpty()&&edges<=EDGE_BUDGET,"跨股道参考数据超限");
+            routes.add(RailExistingRoute.load(route));
+        }
         var frames=new HashMap<Integer,Frame>();var edits=tag.getList("Frames",Tag.TAG_COMPOUND);
         require(edits.size()<=1024,"逐架调整数量超限");
         for(var value:edits){var edit=(CompoundTag)value;frames.put(edit.getInt("Index"),new Frame(edit.getBoolean("Split"),edit.getInt("Foot"),edit.getInt("Width"),edit.getInt("Along"),edit.getBoolean("Flipped")));}

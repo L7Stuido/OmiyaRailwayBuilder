@@ -144,7 +144,6 @@ final class RailProjectBindings {
             for(int id:affected)if(!checked.contains(id)){
                 var group=RailProject.connected(project,id);
                 checked.addAll(group);
-                if(group.size()>RailBatch.LIMIT)continue;
                 var requests=new ArrayList<RailRequest>();
                 for(int member:group){
                     var plan=newPlans.computeIfAbsent(member,k->design.apply(routes.get(k)));

@@ -99,6 +99,6 @@ final class RailMastSide {
         }
         var edges=source.struts().stream().map(s->new RailTemplate.Strut(moved.apply(s.from()),moved.apply(s.to()))).toList();
         var configs=new HashMap<BlockPos,CompoundTag>();source.pawData().forEach((k,v)->configs.put(moved.apply(k),v));
-        return new Layout(new RailTemplate(source.name(),seeds,source.width()+2*padding,source.depth(),edges,configs,source.height(),source.pivot()+padding),padding,List.copyOf(covered));
+        return new Layout(new RailTemplate(source.name(),seeds,source.width()+2*padding,source.depth(),edges,configs,source.height(),source.pivot()+padding,source.referenceRailY()),padding,List.copyOf(covered));
     }
 }

@@ -222,7 +222,7 @@ public final class RailMapScreen extends Screen {
     }
     private void label(GuiGraphics g,String text,int y){g.drawString(font,text,10,y-sidebarScroll,0xffcad6d1,false);}
     private EditBox field(String title,int y,String value,Consumer<String> accept) {
-        y-=sidebarScroll;var box=new EditBox(font,74,y,panel-82,18,Component.literal(title));box.visible=y>=60&&y+18<=height-42;box.setMaxLength(64);box.setValue(value);box.setResponder(s->{if(s.isBlank()||s.equals("-")||s.equals("."))return;try{accept.accept(s);message="";}catch(RuntimeException ex){message=Objects.toString(ex.getMessage(),"参数无效");}});addRenderableWidget(box);return box;
+        y-=sidebarScroll;var box=new EditBox(font,74,y,panel-82,18,Component.literal(title));box.visible=y>=60&&y+18<=height-42;box.setMaxLength(Math.max(64,value.length()));box.setValue(value);box.setResponder(s->{if(s.isBlank()||s.equals("-")||s.equals("."))return;try{accept.accept(s);message="";}catch(RuntimeException ex){message=Objects.toString(ex.getMessage(),"参数无效");}});addRenderableWidget(box);return box;
     }
     private void number(String title,int y,double value,DoubleConsumer action){field(title,y,fmt(value),s->{double v=Double.parseDouble(s);if(!Double.isFinite(v))throw new IllegalArgumentException("请输入有限数值");action.accept(v);});}
     private String fmt(double d){return String.format(Locale.ROOT,"%.3f",d).replaceAll("0+$","").replaceAll("\\.$","");}
@@ -518,7 +518,7 @@ public final class RailMapScreen extends Screen {
         var edits=new HashMap<>(group.frames());
         if(frame==null){
             edits.remove(index);
-            for(int lane=0;lane<RailBatch.LIMIT;lane++)edits.remove(RailSpanGroup.mastKey(index,lane));
+            for(int lane=0;lane<=group.peers().size();lane++)edits.remove(RailSpanGroup.mastKey(index,lane));
         }else edits.put(index,frame);
         setGroup(new RailSpanGroup(group.peers(),group.split(),group.row(),edits,0));
     }
@@ -776,7 +776,7 @@ public final class RailMapScreen extends Screen {
         button("基准方向  "+kLabel(),8,110,panel-16,()->{dialOpen=!dialOpen;rebuild();});
         int y=laneToolsY();
         if(parallelOptions){
-            number("总股数",y,laneCount,v->{if(v!=Math.rint(v)||v<2||v>8)throw new IllegalArgumentException("股数 2～8");laneCount=(int)v;});
+            number("总股数",y,laneCount,v->{if(v!=Math.rint(v)||v<2||v>Integer.MAX_VALUE)throw new IllegalArgumentException("请输入至少 2 股的整数");laneCount=(int)v;});
             number("中心间距",y+23,laneSpacing,v->{RailPath.require(v>=2&&v<=32,"中心间距 2～32 米");laneSpacing=v;});y+=48;
         }
         button("① 铺所选轨道及轨基",8,y,panel-16,()->host.buildCivil(settings(),selectedIds()));
@@ -815,11 +815,11 @@ public final class RailMapScreen extends Screen {
         button("统一轨面高度",8,y+25,panel-16,()->setLaneLevel(Double.parseDouble(input.getValue())));
     }
     private void fileOptions() {
-        field("路径编号",345,batchIds,s->batchIds=s);
+        field("路径编号",345,batchIds,s->batchIds=s).setMaxLength(Integer.MAX_VALUE);
         button("合并施工所选路径",8,369,panel-16,()->host.buildSelected(settings(),batchIds));
         nameBox=field("线路名",67,fileName,s->fileName=s);
         button("保存／更新线路",8,95,panel-16,()->{try{Files.createDirectories(directory());var target=file();var tmp=Files.createTempFile(directory(),"route-",".tmp");try{Files.writeString(tmp,settings().toString());Files.move(tmp,target,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(tmp);}message="线路已保存；模板继续使用 Axiom 当前配置";listFiles();}catch(IOException|RuntimeException e){message=e.getMessage();}});
-        button("读取此线路",8,119,panel-16,()->{try{var file=file();if(Files.size(file)>1_048_576)throw new IllegalArgumentException("线路文件过大");openFile(TagParser.parseTag(Files.readString(file)));}catch(Exception e){message=e.getMessage();}});
+        button("读取此线路",8,119,panel-16,()->{try{var file=file();if(Files.size(file)>RailProject.FILE_BYTES)throw new IllegalArgumentException("线路文件过大");openFile(TagParser.parseTag(Files.readString(file)));}catch(Exception e){message=e.getMessage();}});
         button("切换已保存文件",8,143,panel-16,()->{listFiles();if(!files.isEmpty()){fileName=files.get(fileIndex++%files.size());rebuild();}});
         button("打开线路文件夹",8,167,panel-16,()->{try{Files.createDirectories(directory());net.minecraft.Util.getPlatform().openPath(directory());}catch(IOException e){message=e.getMessage();}});
         button("读取旧版钢笔线路",8,191,panel-16,()->{try{openFile(NbtIo.readCompressed(directory().resolveSibling("rail-alignment.nbt"),NbtAccounter.create(8*1024*1024)));}catch(IOException ex){message="未找到可读取的旧版钢笔线路";}});

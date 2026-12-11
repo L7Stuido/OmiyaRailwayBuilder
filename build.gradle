@@ -115,7 +115,7 @@ if (providers.gradleProperty('railIntegration').isPresent()) {
     dependencies.add('neoForgeConfigOnly', files(runConfig.map { new File(it.destinationDir, 'config.json') }))
     sourceSets { integration { compileClasspath += sourceSets.main.output + configurations.compileClasspath
         runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath } }
-    if (withoutPW) sourceSets.integration.java.exclude('**/RailPWGameTests.java', '**/RailLongBuildTests.java', '**/RailPaverGameTests.java')
+    if (withoutPW) sourceSets.integration.java.exclude('**/RailPWGameTests.java', '**/RailStationGameTests.java', '**/RailLongBuildTests.java', '**/RailPaverGameTests.java')
     // A separate test-only mod reproduces compatibility interfaces without patching
     // installed mods or shipping any test mixin in the release artifact.
     if (pwCeeOverlap) {

@@ -39,7 +39,7 @@ final class RailPortalSpan {
     }
     static Module fit(RailTemplate source,Row row,List<Lane> lanes,List<RailRequest.Seed> contacts,List<Double> contactX,int foot,int extraWidth){
 
-        require(!lanes.isEmpty()&&lanes.size()<=8&&contacts.size()==contactX.size(),"网架挂点数据无效");
+        require(!lanes.isEmpty()&&contacts.size()==contactX.size(),"网架挂点数据无效");
         require(source.struts().isEmpty(),"伸缩门架需使用连续横杆模板，拉杆锚点模板请分股放置");
         var first=lanes.getFirst();var last=lanes.getLast();
         var beam=row.parts();int lo=beam.getFirst().x(),hi=beam.getLast().x();
@@ -82,7 +82,7 @@ final class RailPortalSpan {
         int min=parts.keySet().stream().mapToInt(BlockPos::getX).min().orElseThrow();
         require(min>=0,"伸缩后挂点超出模板边界，请更换横杆行或拆架");
         int width=parts.keySet().stream().mapToInt(BlockPos::getX).max().orElseThrow()+1;
-        var result=new RailTemplate(source.name(),List.copyOf(parts.values()),width,source.depth(),List.of(),configs,source.height());
+        var result=new RailTemplate(source.name(),List.copyOf(parts.values()),width,source.depth(),List.of(),configs,source.height(),(width-1)/2,source.referenceRailY());
         return new Module(result,offset-pad,Map.copyOf(sockets),row);
     }
     /** Resize the free tip of a mast-mounted crossbar without moving its mast or contact. */
@@ -107,7 +107,7 @@ final class RailPortalSpan {
         }
         require(t.struts().isEmpty(),"拉杆锚点模板不可单独伸缩横杆");
         int width=parts.keySet().stream().mapToInt(BlockPos::getX).max().orElseThrow()+1;
-        return new RailTemplate(t.name(),List.copyOf(parts.values()),width,t.depth(),List.of(),configs,t.height());
+        return new RailTemplate(t.name(),List.copyOf(parts.values()),width,t.depth(),List.of(),configs,t.height(),(width-1)/2,t.referenceRailY());
     }
     private static BlockPos put(Map<BlockPos,RailRequest.Seed> parts,RailRequest.Seed s,int x,int y){
         var part=new RailRequest.Seed(x,y,s.z(),s.state());var prior=parts.putIfAbsent(part.pos(),part);

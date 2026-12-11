@@ -29,8 +29,27 @@ public final class RailPackets {
     public record Batch(int id,ResourceLocation dimension,java.util.List<RailRequest> routes) implements CustomPacketPayload {
         public static final Type<Batch> TYPE=new Type<>(ResourceLocation.fromNamespaceAndPath(ConnectedLoftMod.ID,"rail_project_build"));
         public static final StreamCodec<FriendlyByteBuf,Batch> CODEC=StreamCodec.of((b,p)->{
-            b.writeVarInt(p.id);b.writeResourceLocation(p.dimension);b.writeCollection(p.routes,(buf,r)->r.write(buf));
-        },b->new Batch(b.readVarInt(),b.readResourceLocation(),b.readCollection(net.minecraft.network.FriendlyByteBuf.limitValue(java.util.ArrayList::new,RailBatch.LIMIT),RailRequest::read)));
+            b.writeVarInt(p.id);b.writeResourceLocation(p.dimension);b.writeVarInt(p.routes.size());
+            var templates=new java.util.HashMap<RailTemplate,Integer>();
+            for(var route:p.routes)route.write(b,t->{
+                int next=templates.size();var previous=templates.putIfAbsent(t,next);
+                b.writeVarInt(previous==null?next:previous);
+                if(previous==null)t.write(b);
+            });
+        },b->{
+            int id=b.readVarInt();var dimension=b.readResourceLocation();int count=b.readVarInt();
+            // Even the smallest route has two XYZ control points encoded as doubles.
+            cn.axiomroads.loft.core.RailPath.require(count>=2&&count<=b.readableBytes()/(6*Double.BYTES),"施工路径数量与数据长度不符");
+            var templates=new java.util.ArrayList<RailTemplate>();
+            var routes=new java.util.ArrayList<RailRequest>();
+            for(int i=0;i<count;i++)routes.add(RailRequest.read(b,()->{
+                int index=b.readVarInt();
+                cn.axiomroads.loft.core.RailPath.require(index>=0&&index<=templates.size(),"施工模板编号无效");
+                if(index==templates.size())templates.add(RailTemplate.read(b));
+                return templates.get(index);
+            }));
+            return new Batch(id,dimension,java.util.List.copyOf(routes));
+        });
         @Override public Type<Batch> type(){return TYPE;}
     }
     public record Reply(int id,boolean success,String message,RailAnchors continuation,ResourceLocation dimension) implements CustomPacketPayload {
@@ -41,7 +60,7 @@ public final class RailPackets {
         @Override public Type<Reply> type(){return TYPE;}
     }
     public static void register(RegisterPayloadHandlersEvent e) {
-        var registrar=e.registrar("rail-alpha-48").optional();
+        var registrar=e.registrar("rail-alpha-49").optional();
         RailMapPackets.register(registrar);
         RailTerrainPackets.register(registrar);
         registrar.playToServer(Batch.TYPE,Batch.CODEC,(p,context)->{

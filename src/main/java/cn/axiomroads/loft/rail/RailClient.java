@@ -172,6 +172,7 @@ public final class RailClient {
             if(ImGui.button("新建独立路径"))restoredSettings=RailProject.slot(draft(gizmos),0,true);
             ImGui.sameLine();if(ImGui.button("切换路径"))restoredSettings=RailProject.next(draft(gizmos));
             if(!project.getList("Routes",10).isEmpty()){
+                batchIds.inputData.isResizable=true;
                 ImGui.inputText("施工路径编号",batchIds);
                 if(ImGui.button("合并施工所选路径"))buildSelected(draft(gizmos),batchIds.get());
             }
@@ -383,7 +384,7 @@ public final class RailClient {
         for(var tag:RailProject.others(draft)){var e=(CompoundTag)tag;slots.put(e.getInt("Id")+1,e.getCompound("Settings"));}
         var ids=new LinkedHashSet<Integer>();
         for(var word:list.trim().split("[,，、\\s]+")){try{ids.add(Integer.parseInt(word));}catch(NumberFormatException ex){throw new IllegalArgumentException("请输入路径编号，例如 1,2");}}
-        require(ids.size()>=(civil?1:2)&&ids.size()<=RailBatch.LIMIT,"请选择有效施工路径，最多 8 条");
+        require(ids.size()>=(civil?1:2),civil?"请至少选择一条施工路径":"合并施工请至少选择两条路径");
         status="";
         var selected=new LinkedHashMap<Integer,RailRequest>();var reader=new RailClient();reader.savedBase=savedBase;reader.savedPole=savedPole;reader.mapBase=mapBase;
         for(int id:ids){
@@ -431,7 +432,7 @@ public final class RailClient {
         var requests=new LinkedHashMap<Integer,RailRequest>();
         for(var word:selection.split(",")){
             int id=Integer.parseInt(word)-1;var tag=slots.get(id);
-            require(tag!=null&&requests.size()<RailBatch.LIMIT,"所选股道无效");
+            require(tag!=null,"所选股道无效");
             requests.put(id,civilRequest(tag));
         }
         return RailProjectBindings.resolve(draft.getCompound(RailProject.KEY),requests);
