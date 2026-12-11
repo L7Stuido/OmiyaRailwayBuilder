@@ -15,6 +15,70 @@ import java.util.*;
 @GameTestHolder("axiom_connected_loft")
 @PrefixGameTestTemplate(false)
 public class RailStationGameTests {
+    @GameTest(template="empty",timeoutTicks=420,batch="threeArmStation52")
+    public static void selectedTracksResizeOneNativePortalAtEachSection(GameTestHelper h)throws Exception{
+        station(h,portalFixture(),false);
+    }
+    private static RailTemplate portalFixture()throws Exception{
+        try(var stream=RailStationGameTests.class.getResourceAsStream("/fixtures/three-arm-portal.nbt")){
+            return RailTemplate.load(net.minecraft.nbt.NbtIo.readCompressed(Objects.requireNonNull(stream),net.minecraft.nbt.NbtAccounter.unlimitedHeap()));
+        }
+    }
+    @GameTest(template="empty",timeoutTicks=420,batch="twoArmStation52")
+    public static void twoArmPortalAddsHangersAndReversesFrame(GameTestHelper h)throws Exception{
+        var original=portalFixture();
+        var parts=new ArrayList<>(original.seeds());
+        var beam=parts.stream().filter(s->s.x()==4&&RailPW.bracket(s.state())).findFirst().orElseThrow();
+        parts.removeIf(s->s.x()==7||s.x()==8&&RailPortalSpan.contact(s));
+        parts.add(new RailRequest.Seed(7,beam.y(),beam.z(),beam.state()));
+        var configs=new HashMap<>(original.pawData());
+        configs.keySet().removeIf(p->p.getX()==8);
+        station(h,new RailTemplate("two arms",parts,original.width(),original.depth(),List.of(),configs,
+            original.height(),original.pivot(),original.referenceRailY()),true);
+    }
+    @GameTest(template="empty",timeoutTicks=420,batch="portalTurnout52")
+    public static void portalFollowsDivergingSurveyedTurnout(GameTestHelper h)throws Exception{
+        RailEndpointSurveyGameTests.turnout(h,213,portalFixture(),true);
+    }
+    private static void station(GameTestHelper h,RailTemplate pole,boolean edit){
+        var level=h.getLevel();var dim=level.dimension().location();
+        var origin=RailPlan.point(h.absolutePos(new BlockPos(edit?19500:19000,170,8800)).getCenter());
+        var requests=new ArrayList<RailRequest>();
+        for(int i=0;i<4;i++){
+            var p=origin.add(new V(i*5,0,i*16));var end=origin.add(new V(i*5,0,80));
+            requests.add(new RailRequest(List.of(p,end),RailAlignmentGameTests.base(1),null,16,0,false,false,0,0,false));
+        }
+        var track=RailBatch.compile(requests);
+        var player=RailTemplateGameTests.prepare(h,track,"ACL_Portal52");
+        var chunks=RailAlignmentGameTests.pin(h,track,new HashSet<>());
+        RailConstructionQueue.submitBatch(player,new RailPackets.Batch(520,dim,requests),reply->h.runAfterDelay(30,()->{
+            h.assertTrue(reply.success(),reply.message());
+            var ends=new ArrayList<BlockPos>();
+            for(var req:requests){
+                var lane=new RailPlan(req);ends.add(lane.curves.getFirst().bePositions.getFirst());ends.add(lane.terminals.getFirst());
+            }
+            var routes=RailEndpointSurvey.routes(level,ends);var first=routes.getFirst();
+            var edits=edit?Map.of(3,new RailSpanGroup.Frame(false,0,1,0,true)):Map.<Integer,RailSpanGroup.Frame>of();
+            var group=new RailSpanGroup(routes.subList(1,routes.size()),false,0,edits,0);
+            var request=new RailRequest(List.of(first.edges().getFirst().entry(),first.edges().getLast().exit()),requests.getFirst().base(),pole,16,0,false,false,0,0,true)
+                .placement(new RailPlacement(first,RailPlacement.Bridge.OFF,RailPlacement.Side.TEMPLATE,group));
+            var plan=new RailPlan(request,null,level);plan.validatePlacement();
+            var coverage=List.of(1,2,3,4,4,4);
+            h.assertTrue(plan.sectionTracks.equals(coverage)||plan.sectionTracks.equals(coverage.reversed()),"wrong coverage per section: "+plan.sectionTracks);
+            h.assertTrue(plan.spanStations.size()==6&&plan.masts.size()==12,"expected two feet at each of six portals");
+            long arms=plan.pwNodes.values().stream().filter(RailPlan.PWNode::catenary).count();
+            long wires=plan.pwWires.stream().filter(w->plan.pwNodes.get(w.from()).catenary()).count();
+            h.assertTrue(arms==18&&wires==14&&plan.pwWires.size()-wires==10,"wrong contact or feeder count: "+arms+"/"+wires+"/"+plan.pwWires.size());
+            RailAlignmentGameTests.pin(h,plan,chunks);
+            RailConstructionQueue.submit(player,new RailPackets.Command(521,0,dim,request),built->h.runAfterDelay(30,()->{
+                h.assertTrue(built.success(),built.message());
+                RailPW.check(level,RailServer.historyAction(player,1,dim).plan());
+                for(var e:plan.blocks.entrySet())if(RailPWConfig.isPW(e.getValue()))
+                    h.assertTrue(level.getBlockState(e.getKey()).equals(e.getValue())&&e.getValue().canSurvive(level,e.getKey()),"unsupported member "+e.getKey());
+                RailAlignmentGameTests.act(player,1,null);routes.forEach(r->r.verify(level));RailAlignmentGameTests.unpin(h,chunks);h.succeed();
+            }));
+        }));
+    }
     @GameTest(template="empty")
     public static void largeStationDraftRetainsHighNumberedBranches(GameTestHelper h){
         var draft=new CompoundTag();

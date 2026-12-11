@@ -69,7 +69,7 @@ public class RailEndpointSurveyGameTests {
             var wiring=new RailPlan(request,null,level);wiring.validatePlacement();
             var degree=new HashMap<BlockPos,Integer>();
             for(var wire:wiring.wires){degree.merge(wire.from(),1,Integer::sum);degree.merge(wire.to(),1,Integer::sum);}
-            for(var wire:wiring.pwWires){degree.merge(wire.from(),1,Integer::sum);degree.merge(wire.to(),1,Integer::sum);}
+            for(var wire:wiring.pwWires)if(wiring.pwNodes.get(wire.from()).catenary()){degree.merge(wire.from(),1,Integer::sum);degree.merge(wire.to(),1,Integer::sum);}
             h.assertTrue(degree.values().stream().filter(i->i==3).count()==1,"contact wire lacks a shared turnout socket");
             for(var end:ends)h.assertTrue(degree.entrySet().stream().anyMatch(e->{
                 var point=pw?wiring.pwPosition(e.getKey(),0,false):e.getKey().getBottomCenter();

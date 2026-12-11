@@ -86,6 +86,23 @@ final class RailPWBrackets {
             &&-Math.sin(angle)*dx-Math.cos(angle)*dz>0
             &&Math.abs(Math.cos(angle)*dx-Math.sin(angle)*dz)<.01;
     }
+    static boolean joins(RailRequest.Seed a,RailRequest.Seed b,Map<BlockPos,RailRequest.Seed> source) {
+        if(!joins(a,b))return false;
+        if(a.pos().distManhattan(b.pos())<=1)return true;
+        return clearRun(a,b.pos(),source)||clearRun(b,a.pos(),source);
+    }
+    private static boolean clearRun(RailRequest.Seed start,BlockPos end,Map<BlockPos,RailRequest.Seed> source){
+        var segment=new Segment(start.pos(),start.state());
+        double remaining=start.pos().distSqr(end);
+        while(true){
+            segment=next(segment);
+            if(segment.pos().equals(end))return true;
+            double distance=segment.pos().distSqr(end);
+            var part=source.get(segment.pos());
+            if(distance>=remaining||part!=null&&!RailPW.bracket(part.state()))return false;
+            remaining=distance;
+        }
+    }
     /** Complete missing spans between opposed native arms in template coordinates before posing them. */
     static List<RailRequest.Seed> fillGap(RailRequest.Seed left,RailRequest.Seed right,Map<BlockPos,RailRequest.Seed> source){
         var block=(AbstractRotatableBlock)left.state().getBlock();
@@ -109,7 +126,7 @@ final class RailPWBrackets {
         var components=new ArrayList<Set<BlockPos>>();
         while(!remaining.isEmpty()) {
             Set<BlockPos> component=new LinkedHashSet<>();component.add(remaining.iterator().next());
-            boolean changed;do {changed=false;for(var p:remaining)if(!component.contains(p)&&component.stream().anyMatch(q->joins(source.get(p),source.get(q)))){component.add(p);changed=true;}}while(changed);
+            boolean changed;do {changed=false;for(var p:remaining)if(!component.contains(p)&&component.stream().anyMatch(q->joins(source.get(p),source.get(q),source))){component.add(p);changed=true;}}while(changed);
             components.add(component);remaining.removeAll(component);
         }
         // The spanning beam establishes the two canonical uprights. Short branches at

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路施工总教程 · Connected Loft alpha.51</title>
+<title>铁路施工总教程 · Connected Loft alpha.52</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.51</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.52</p>
 <h1>铁路施工总教程</h1>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
 <p>两个入口都在同一张地图里。打开 <strong>Axiom → 钢笔工具 → 形状 → 铁路</strong>，点<strong>「二维地图（全屏定线）」</strong>。</p>
@@ -38,7 +38,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.51。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.52。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
@@ -69,6 +69,10 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <p><strong>世界里已经有轨道，手里没有草稿。</strong>留在「网架」，按住 <kbd>Ctrl</kbd>，用左键点实轨端点。选中的端点会出现橙框，再点一次可取消。松开 Ctrl，右键地图，点<strong>「设为补网区间」</strong>。</p>
 <figure><img src="rail-guide-assets/station/14-turnout-ends.png" alt="一进两出的道岔，进线端、主线端和支线端各有一个橙框"><figcaption>一条直线选两端。有道岔时，选图中的三个橙框，工具会沿真实钢轨找到中间的岔心。</figcaption></figure>
 <p>每对可达端点之间取沿轨长度最短的路径，共用轨段只架一次。两条平行股道即使互不连通，也可各选首尾，共选四点，一起勘测。同一位置有上下两层轨道时，先按「轨面 Y」换层，再点「选作补网端点」。</p>
+<p><strong>想让一座门架跨两股或更多股时，沿每股的行车方向选首尾。</strong>三条独立股道选六个端点。一进三出的道岔选进线端和三个出口。勘测后选中一架，左栏的「门架 3 / 6 · 2 股」表示第 3 架所在位置穿过两条选中的实轨。</p>
+<figure><img src="rail-guide-assets/station/15-portal-selection.png" loading="lazy" alt="三条长度不同的平行股道各选首尾六点，沿线三处门架分别覆盖一、二、三股"><figcaption>图中标出三个代表架位。轨道开始的位置不同，横梁所需的宽度也沿线变化。</figcaption></figure>
+<p>一组区间使用当前保存的一份网架模板。用两端有柱、横梁相连的 P&amp;W 门架作样板，选「此架 · 共用横梁」。在岔前，一股可以只装一组腕臂；两股拉开后，两端各挂一股；增加到三股或更多时，横梁随实轨间距伸缩，并为内侧股道增设吊柱和腕臂。两柱外侧的供电绝缘子继续沿两侧布置。</p>
+<p>同一站场想用两种架型，可先选第一组的纵向端点并完成架网，再保存下一种模板，选择第二组施工。例如左两股用门架、右一股用单侧柱，分两次勘测即可。</p>
 <details><summary>两条路都能到终点，我想指定其中一股</summary><p>用单区间入口。右键起点选「设为补网起点」，在想走的那股上右键中间节点选「经此股道」，最后右键终点选「至此预览补网」。</p></details>
 
 <h3 id="masts48">3　检查柱脚、横梁和接触线</h3>

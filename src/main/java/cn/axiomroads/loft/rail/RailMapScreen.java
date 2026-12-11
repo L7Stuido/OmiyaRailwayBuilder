@@ -507,7 +507,7 @@ public final class RailMapScreen extends Screen {
         frameIndex=Math.clamp(frameIndex,0,plan.spanStations.size()-1);
         int index=frameIndex;
         var current=group.frames().getOrDefault(index,new RailSpanGroup.Frame(group.split(),0));
-        button("选择门架 "+(index+1)+" / "+plan.spanStations.size(),8,top,panel-16,()->{
+        button("门架 "+(index+1)+" / "+plan.spanStations.size()+" · "+plan.sectionTracks.get(index)+" 股",8,top,panel-16,()->{
             frameIndex=(index+1)%plan.spanStations.size();var p=plan.spanStations.get(frameIndex);
             view=new View(p.x(),p.z(),view.scale());rebuild();
         });

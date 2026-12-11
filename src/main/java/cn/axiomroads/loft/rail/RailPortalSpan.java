@@ -13,6 +13,7 @@ final class RailPortalSpan {
     record Socket(int lane,int sourceX) {}
     record Module(RailTemplate template,double offset,Map<BlockPos,Socket> sockets,Row row) {}
     static List<Row> rows(RailTemplate t){
+        var portal=RailPWPortal.crossbar(t);
         var groups=new TreeMap<BlockPos,List<RailRequest.Seed>>();
         for(var part:t.seeds()){
             var state=part.state();
@@ -31,6 +32,10 @@ final class RailPortalSpan {
             if(run.size()>=2)rows.add(new Row(run.getFirst().y(),run.getFirst().z(),List.copyOf(run)));
         }
         rows.sort(Comparator.<Row>comparingInt(r->r.parts().size()).reversed());
+        if(portal!=null){
+            rows.removeIf(r->r.y()==portal.y()&&r.z()==portal.z()&&portal.parts().containsAll(r.parts()));
+            rows.addFirst(portal);
+        }
         return rows;
     }
     static boolean contact(RailRequest.Seed s){return RailPWConfig.isCantilever(s.state())||s.state().getBlock() instanceof CatenaryHolderBlock;}
@@ -41,6 +46,8 @@ final class RailPortalSpan {
 
         require(!lanes.isEmpty()&&contacts.size()==contactX.size(),"网架挂点数据无效");
         require(source.struts().isEmpty(),"伸缩门架需使用连续横杆模板，拉杆锚点模板请分股放置");
+        if(row.parts().stream().anyMatch(RailPWPortal::post))
+            return RailPWPortal.fit(source,row,lanes,contacts,contactX,foot,extraWidth);
         var first=lanes.getFirst();var last=lanes.getLast();
         var beam=row.parts();int lo=beam.getFirst().x(),hi=beam.getLast().x();
         var left=contacts.getFirst();var right=contacts.getLast();

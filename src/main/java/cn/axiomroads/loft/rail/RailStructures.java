@@ -433,7 +433,7 @@ final class RailStructures {
             previous=station;
             var at=plan.path.at(station);
             plan.sectionStations.add(station);
-            plan.spanStations.add(at);var forward=plan.path.frame(station,0,0,false,0).tangent();
+            var forward=plan.path.frame(station,0,0,false,0).tangent();
             var lanes=new ArrayList<RailPortalSpan.Lane>();
             for(int i=0;i<paths.size();i++){
                 var path=paths.get(i);double s=peerStation(path,station);var p=path.at(s);
@@ -441,6 +441,8 @@ final class RailStructures {
                 lanes.add(new RailPortalSpan.Lane(i,lateral(station,p),p.y()-at.y(),s));
             }
             lanes.sort(Comparator.comparingDouble(RailPortalSpan.Lane::lateral));
+            plan.spanStations.add(at);
+            plan.sectionTracks.add(lanes.size());
             // At a turnout both contact runs can use the same physical socket before they diverge.
             sharedLanes.clear();
             for(int i=0;i<lanes.size();i++){
@@ -665,9 +667,10 @@ final class RailStructures {
         }
         if(plan.surveyDeck()){
             var fit=new RailFootFit(plan,1,0,0);
+            var hangers=RailPWPortal.hangingFeet(pole);
             for(var seed:pole.seeds()){
-                if(!(seed.state().getBlock() instanceof de.mrjulsen.paw.block.abstractions.IHorizontalExtensionConnectable)
-                    ||source.containsKey(seed.pos().below())&&RailPWConfig.isPW(source.get(seed.pos().below()).state()))continue;
+                if(!RailPWConfig.isPW(seed.state())||!(seed.state().getBlock() instanceof de.mrjulsen.paw.block.abstractions.IHorizontalExtensionConnectable)
+                    ||hangers.contains(seed.pos())||source.containsKey(seed.pos().below())&&RailPWConfig.isPW(source.get(seed.pos().below()).state()))continue;
                 var part=fine.get(seed.pos());
                 if(part==null){
                     if(precise(pole))continue;
@@ -736,6 +739,12 @@ final class RailStructures {
             int index=pwSequence.merge(sequenceRun,1,Integer::sum)-1;
             var port=new Port(seed,0,seed.x()+source.x-.5,seed.y()+source.y);
             var target=binding==null?plan.path.offset(station,port.x()-template.pivot()+templateShift.lateral(),port.y()+templateShift.height()).add(new V(t.x(),0,t.z()).unit().mul(source.z-.5)):targetPort(template,binding,port,station);
+            var contactLane=contactLanes.get(run);
+            if(contactLane!=null){
+                var track=groupPaths.get(contactLane);
+                double shift=lateral(station,track.at(peerStation(track,station)))-lateral(station,target);
+                target=target.add(new V(t.z(),0,-t.x()).unit().mul(shift));
+            }
             var lateral=new Vec3(t.z(),0,-t.x()).normalize();
             config=RailPW.alternating(config,index);
             config=RailPW.fitWidth(state,config,pos,RailPlan.vec(target).add(lateral.scale(index%2==0?-.25:.25)),lateral,part==null?null:part.pose());

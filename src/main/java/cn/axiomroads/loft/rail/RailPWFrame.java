@@ -18,7 +18,9 @@ final class RailPWFrame {
     private final Set<BlockPos> generated=new HashSet<>();
     private final List<List<RailRequest.Seed>> groups=new ArrayList<>();
     private final Set<BlockPos> sourceDeck=new HashSet<>();
+    private final Set<BlockPos> hangingFeet;
     RailPWFrame(RailTemplate template){
+        hangingFeet=RailPWPortal.hangingFeet(template);
         for(var seed:template.seeds())if(!RailPWConfig.isPW(seed.state())&&seed.state().isFaceSturdy(EmptyBlockGetter.INSTANCE,seed.pos(),Direction.UP))sourceDeck.add(seed.pos());
         for(var s:template.seeds())if(RailPWConfig.isPW(s.state()))members.put(s.pos(),s);
         Map<BlockPos,List<BlockPos>> links=new HashMap<>();
@@ -26,7 +28,7 @@ final class RailPWFrame {
         var source=new HashMap<BlockPos,RailRequest.Seed>();for(var s:template.seeds())source.put(s.pos(),s);
         for(int i=0;i<brackets.size();i++)for(int j=i+1;j<brackets.size();j++){
             var a=brackets.get(i);var b=brackets.get(j);
-            if(!RailPWBrackets.joins(a,b))continue;
+            if(!RailPWBrackets.joins(a,b,source))continue;
             link(links,a.pos(),b.pos());
             for(var s:RailPWBrackets.fillGap(a,b,source)){
                 if(source.putIfAbsent(s.pos(),s)==null){members.put(s.pos(),s);generated.add(s.pos());}
@@ -78,7 +80,7 @@ final class RailPWFrame {
         for(var group:groups){
             if(!group.stream().allMatch(included))continue;
             var feet=group.stream().filter(s->s.state().getBlock() instanceof IHorizontalExtensionConnectable
-                &&!members.containsKey(s.pos().below())).sorted(Comparator.comparingInt(RailRequest.Seed::x).thenComparingInt(RailRequest.Seed::z)).toList();
+                &&!members.containsKey(s.pos().below())&&!hangingFeet.contains(s.pos())).sorted(Comparator.comparingInt(RailRequest.Seed::x).thenComparingInt(RailRequest.Seed::z)).toList();
             if(feet.isEmpty()){
                 if(record)plan.issue(BlockPos.containing(RailPlan.vec(center.apply(group.getFirst()))),"整架精调需要一同复制 P&W 柱脚及相连的杆件");
                 continue;

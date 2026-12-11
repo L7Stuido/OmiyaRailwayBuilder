@@ -36,6 +36,7 @@ public final class RailPlan {
     int tunedFrames;
     int adjustedFrames,rotatedFrames,unsupportedFrames,shortSetbackFrames;
     final List<V> spanStations=new ArrayList<>();
+    final List<Integer> sectionTracks=new ArrayList<>();
     final List<Double> sectionStations=new ArrayList<>();
     record Mast(int section,int lane,V foot,double station){}
     final List<Mast> masts=new ArrayList<>();
