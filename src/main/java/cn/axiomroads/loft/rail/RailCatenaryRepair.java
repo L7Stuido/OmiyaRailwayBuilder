@@ -14,6 +14,8 @@ final class RailCatenaryRepair {
         runs.computeIfAbsent(run,k->new ArrayList<>()).add(new Holder(pos,original,target,station));
     }
     private final Map<Object,RailPath> tracks=new HashMap<>();
+    private final Set<BlockPos> pinned=new HashSet<>();
+    void pin(BlockPos pos){pinned.add(pos);}
     void track(Object run,RailPath path){tracks.put(run,path);}
     private final Map<Object,Object> aliases=new HashMap<>();
     private Object root(Object key) {while(aliases.containsKey(key))key=aliases.get(key);return key;}
@@ -31,6 +33,7 @@ final class RailCatenaryRepair {
             if(repair) {
                 var own=new HashSet<>(chosen);var candidates=new ArrayList<List<BlockPos>>();
                 for(var holder:run) {
+                    if(pinned.contains(holder.pos())){candidates.add(List.of(holder.pos()));continue;}
                     var cells=new ArrayList<BlockPos>();
                     var tangent=path.frame(holder.station(),0,0,false,0).tangent();
                     for(int dx=-RailPlan.REPAIR_HORIZONTAL;dx<=RailPlan.REPAIR_HORIZONTAL;dx++)for(int dz=-RailPlan.REPAIR_HORIZONTAL;dz<=RailPlan.REPAIR_HORIZONTAL;dz++) {

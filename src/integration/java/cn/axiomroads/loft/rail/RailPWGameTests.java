@@ -483,6 +483,10 @@ public class RailPWGameTests {
         h.succeed();
     }
     static BlockState paw(String id) {var s=BuiltInRegistries.BLOCK.get(ResourceLocation.parse("pantographsandwires:"+id)).defaultBlockState();if(s.isAir())throw new IllegalArgumentException("Missing "+id);return s;}
+    @GameTest(template="empty",timeoutTicks=350,batch="endpointTurnoutPW51")
+    public static void surveyedTurnoutUsesNativePantographWires(GameTestHelper h){
+        RailEndpointSurveyGameTests.turnout(h,209,module(false,1),true);
+    }
     static RailTemplate module(boolean allInsulators,int subCount) {
         var state=paw("cantilever_brown").setValue(AbstractRotatableBlock.FACING,Direction.EAST);
         var data=RailPWConfig.sanitize(new CompoundTag());data.putFloat("Width",3.5f);data.putFloat("Height",2);data.putFloat("CatenaryHeight",1.5f);data.putFloat("YOffset",.25f);

@@ -130,7 +130,7 @@ public record RailExistingRoute(List<Edge> edges) {
         require(level.getBlockEntity(pos) instanceof TrackBlockEntity,"请选择真实曲线轨道节点："+pos.toShortString());
         return (TrackBlockEntity)level.getBlockEntity(pos);
     }
-    private static boolean ordinary(Level level,BlockPos pos){
+    static boolean ordinary(Level level,BlockPos pos){
         return level.hasChunkAt(pos)&&level.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.TrackBlock
             &&!(level.getBlockState(pos).getBlock() instanceof com.lhwdev.minecraft.railx.flexiTrack.FlexiTrackBlock);
     }
@@ -141,7 +141,7 @@ public record RailExistingRoute(List<Edge> edges) {
         require(step.multiply(n).equals(d),"普通轨道区间须沿同一原生轨轴，请在转弯或变坡处分段");return step;
     }
     private static int cells(BlockPos from,BlockPos to){return Math.max(Math.abs(to.getX()-from.getX()),Math.abs(to.getZ()-from.getZ()));}
-    private static Edge straight(Level level,BlockPos from,BlockPos to){
+    static Edge straight(Level level,BlockPos from,BlockPos to){
         var direction=step(from,to);int count=cells(from,to);require(count<=128,"普通直轨参考段超限");
         var axis=RailPlan.point(net.minecraft.world.phys.Vec3.atLowerCornerOf(direction)).unit();
         var initial=level.getBlockState(from);V a=null,b=null,up=null,lastUp=null;
@@ -214,7 +214,6 @@ public record RailExistingRoute(List<Edge> edges) {
         for(var edge:edges){
             if(edge.straight()){
                 require(edge.equals(straight(level,edge.from(),edge.to())),"普通直轨已变化，请重新识别");
-                if(edge!=edges.getFirst())require(!(level.getBlockEntity(edge.from()) instanceof TrackBlockEntity n)||n.getConnections().isEmpty(),"区间内新增了曲线分支");
                 continue;
             }
             var source=node(level,edge.from());

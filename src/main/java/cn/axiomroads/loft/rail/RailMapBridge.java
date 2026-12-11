@@ -25,6 +25,7 @@ public final class RailMapBridge {
             public CompoundTag overhead(CompoundTag draft,net.minecraft.core.BlockPos from,net.minecraft.core.BlockPos to){return client.overheadDraft(draft,from,to);}
             public void buildCivil(CompoundTag draft,String ids){client.buildSelected(draft,ids,true);}
             public CompoundTag groupOverhead(CompoundTag draft,String ids){return client.groupOverhead(draft,ids);}
+            public CompoundTag endpointOverhead(CompoundTag draft,List<net.minecraft.core.BlockPos> ends){return client.endpointOverhead(draft,ends);}
             public RailMapAxis axis(CompoundTag tag){return client.mapAxis(tag);}
             public RailPlan civilDesign(CompoundTag tag){return client.civilDesign(tag);}
             public CompoundTag designOverheadDraft(CompoundTag draft,String ids){return client.designOverheadDraft(draft,ids);}

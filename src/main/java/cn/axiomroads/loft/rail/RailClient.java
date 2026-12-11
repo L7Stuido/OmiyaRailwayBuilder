@@ -437,6 +437,11 @@ public final class RailClient {
         }
         return RailProjectBindings.resolve(draft.getCompound(RailProject.KEY),requests);
     }
+    CompoundTag endpointOverhead(CompoundTag draft,List<BlockPos> ends){
+        var level=Minecraft.getInstance().level;
+        var key=ends.stream().distinct().sorted().map(p->Long.toString(p.asLong(),36)).collect(java.util.stream.Collectors.joining("/"));
+        return surveyedGroup(draft,RailEndpointSurvey.routes(level,ends),"world/"+level.dimension().location()+"/"+key);
+    }
     CompoundTag groupOverhead(CompoundTag draft,String selection){
         var level=Minecraft.getInstance().level;
         var routes=new ArrayList<RailExistingRoute>();

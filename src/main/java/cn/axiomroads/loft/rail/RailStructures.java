@@ -342,6 +342,17 @@ final class RailStructures {
     private double frameShift;
     private Map<BlockPos,RailPortalSpan.Socket> frameSockets=Map.of();
     private final Map<Run,Integer> contactLanes=new HashMap<>();
+    private final Map<Integer,List<Integer>> sharedLanes=new HashMap<>();
+    private List<Run> wireRuns(Run run){
+        var lane=contactLanes.get(run);
+        if(lane==null||!sharedLanes.containsKey(lane))return List.of(run);
+        var runs=new ArrayList<Run>();runs.add(run);
+        for(int other:sharedLanes.get(lane)){
+            var alias=new Run("track/"+other,run.x(),run.y(),run.kind());
+            contactLanes.put(alias,other);runs.add(alias);
+        }
+        return runs;
+    }
 
     private Run frameRun(String group,RailRequest.Seed seed,Block block){
         var socket=frameSockets.get(seed.pos());
@@ -370,6 +381,15 @@ final class RailStructures {
             paths.add(peer.geometry(chord.dot(direction)<0));
         }
         groupPaths=List.copyOf(paths);
+        var references=new ArrayList<RailExistingRoute>();references.add(request.placement().route());references.addAll(request.placement().group().peers());
+        var joints=new HashMap<BlockPos,Set<Integer>>();
+        for(int lane=0;lane<references.size();lane++)for(var edge:references.get(lane).edges()){
+            joints.computeIfAbsent(edge.from(),p->new HashSet<>()).add(lane);
+            joints.computeIfAbsent(edge.to(),p->new HashSet<>()).add(lane);
+        }
+        var neighbours=new HashMap<Integer,Set<Integer>>();
+        for(var incident:joints.values())if(incident.size()>1)for(int lane:incident)
+            neighbours.computeIfAbsent(lane,k->new HashSet<>()).addAll(incident);
         var group=request.placement().group();var rows=RailPortalSpan.rows(pole);
         var seeds=ports.stream().map(Port::seed).toList();var xs=ports.stream().map(Port::x).toList();
         require(seeds.stream().distinct().count()==ports.size(),"跨股门架需要每个腕臂各有一个独立挂点");
@@ -387,13 +407,21 @@ final class RailStructures {
             for(double to:stations)if(to>from){fitPoleSpan(pole,binding,ports,from,to,extra,0);from=to;}
             stations.addAll(extra);
         }
-        // Include starts and ends of shorter station tracks in the common transverse sections.
+        // Reserve sections for track ends first. A regular spacing tick just beside one
+        // must not hide the final socket of a shorter platform or turnout.
+        var ends=new TreeSet<Double>(List.of(0.0,plan.path.length()));
         for(var p:paths.subList(1,paths.size()))for(double end:new double[]{0,p.length()}){
             var q=p.at(end);double best=Double.POSITIVE_INFINITY,nearest=0;
             for(double s=0;s<=plan.path.length();s+=1){double d=q.sub(plan.path.at(s)).horizontal();if(d<best){best=d;nearest=s;}}
-            final double station=nearest;
-            if(station>2&&station<plan.path.length()-2&&stations.stream().noneMatch(s->Math.abs(s-station)<2))stations.add(station);
+            if(q.sub(plan.path.at(plan.path.length())).horizontal()<best)nearest=plan.path.length();
+            double offset=q.sub(plan.path.at(nearest)).dot(plan.path.frame(nearest,0,0,false,0).tangent());
+            final double station=Math.clamp(nearest+offset,0,plan.path.length());
+            require(Math.abs(q.sub(plan.path.at(station)).dot(plan.path.frame(station,0,0,false,0).tangent()))<=1,
+                "股道端点超出共架范围，请分组勘测："+BlockPos.containing(RailPlan.vec(q)).toShortString());
+            if(ends.stream().noneMatch(s->Math.abs(s-station)<=1))ends.add(station);
         }
+        stations.removeIf(s->!ends.contains(s)&&ends.stream().anyMatch(e->Math.abs(s-e)<2));
+        stations.addAll(ends);
         for(var candidate:rows)plan.stretchRows.add("Y"+candidate.y()+" Z"+candidate.z()+" · "+candidate.parts().size()+" 格");
         var lastSplit=new HashMap<Integer,Double>();
         double previous=-2;
@@ -401,7 +429,7 @@ final class RailStructures {
             int section=plan.spanStations.size();
             var sectionEdit=group.frames().get(section);
             double station=original+(sectionEdit==null?0:sectionEdit.along());
-            require(station>=0&&station<=plan.path.length()&&station>=previous+2,"拖动越过区间或相邻门架");
+            require(station>=0&&station<=plan.path.length()&&station>=previous+(sectionEdit==null?1:2),"拖动越过区间或相邻门架");
             previous=station;
             var at=plan.path.at(station);
             plan.sectionStations.add(station);
@@ -413,6 +441,18 @@ final class RailStructures {
                 lanes.add(new RailPortalSpan.Lane(i,lateral(station,p),p.y()-at.y(),s));
             }
             lanes.sort(Comparator.comparingDouble(RailPortalSpan.Lane::lateral));
+            // At a turnout both contact runs can use the same physical socket before they diverge.
+            sharedLanes.clear();
+            for(int i=0;i<lanes.size();i++){
+                var a=lanes.get(i);
+                for(int j=i+1;j<lanes.size();){
+                    var b=lanes.get(j);
+                    if(b.lateral()-a.lateral()>.5)break;
+                    if(Math.abs(b.height()-a.height())>.25||!neighbours.getOrDefault(a.id(),Set.of()).contains(b.id())
+                        ||group.frames().containsKey(RailSpanGroup.mastKey(section,a.id()))||group.frames().containsKey(RailSpanGroup.mastKey(section,b.id()))){j++;continue;}
+                    sharedLanes.computeIfAbsent(a.id(),k->new ArrayList<>()).add(b.id());lanes.remove(j);
+                }
+            }
             if((sectionEdit==null?split:sectionEdit.split())||rows.isEmpty()||separateMount){
                 require(ports.size()==1,"逐股拆架需使用单挂点模板");
                 for(var lane:lanes){
@@ -510,6 +550,11 @@ final class RailStructures {
             poleStations.add(station);
         }
         frameSockets=Map.of();
+        sharedLanes.clear();
+        if(!neighbours.isEmpty()){
+            var uniquePW=new LinkedHashSet<>(plan.pwWires);plan.pwWires.clear();plan.pwWires.addAll(uniquePW);
+            var uniqueCEE=new LinkedHashSet<>(plan.wires);plan.wires.clear();plan.wires.addAll(uniqueCEE);
+        }
     }
     private boolean mastSpace(RailTemplate pole,Binding binding,double station){
         for(var part:pole.seeds()){
@@ -705,6 +750,9 @@ final class RailStructures {
                     RailPWConfig.isCantilever(state)?RailTerrainWires.Family.PW_CONTACT:RailTerrainWires.Family.PW_POWER);
             }
         }
+        for(var wireRun:wireRuns(run))connectPW(wireRun,pos,station,t,template,seed,binding,templateShift);
+    }
+    private void connectPW(Run run,BlockPos pos,double station,V t,RailTemplate template,RailRequest.Seed seed,Binding binding,RailTerrain.Alignment templateShift){
         var from=previous.put(run,pos);var oldStation=previousStation.put(run,station);
         if(!request.wires()||from==null||from.equals(pos))return;
         var a=plan.pwNode(from);var b=plan.pwNodes.get(pos);
@@ -746,11 +794,13 @@ final class RailStructures {
         var device=(ElectricalDeviceBlock<?>)state.getBlock();
         var nodes=Map.copyOf(device.getNodePositions(null,pos,state));
         plan.electricalNodes.putIfAbsent(pos,nodes);
+        var runs=wireRuns(run);
         if(holder){plan.holders.add(pos);
-            if(contactLanes.containsKey(run)){
-                var lane=groupPaths.get(contactLanes.get(run));var s=peerStation(lane,station);
-                catenaryRepair.add(run,pos,original,lane.at(s),s);catenaryRepair.track(run,lane);
-            }else catenaryRepair.add(run,pos,original,target,station);
+            if(runs.size()>1)catenaryRepair.pin(pos);
+            for(var wireRun:runs)if(contactLanes.containsKey(wireRun)){
+                var lane=groupPaths.get(contactLanes.get(wireRun));var s=peerStation(lane,station);
+                catenaryRepair.add(wireRun,pos,original,lane.at(s),s);catenaryRepair.track(wireRun,lane);
+            }else catenaryRepair.add(wireRun,pos,original,target,station);
         }
         if(terrainSection>=0) {
             if(holder)terrainWires.add(terrainSection,run,pos,0,station,lateral(station,target),target.y()-plan.path.at(station).y(),RailTerrainWires.Family.CEE_CONTACT);
@@ -760,12 +810,14 @@ final class RailStructures {
             }
         }
         resume(run);remember(run,pos,state,station);
-        var from=previous.put(run,pos);previousStation.put(run,station);
-        if(!request.wires()||from==null||from.equals(pos))return pos;
-        if(holder) {
-            if(plan.externalCEE.containsKey(from))seamLaterals.put(from,lateral(station,target));
-            plan.wires.add(new RailPlan.Wire(from,pos));
-        } else for(var id:nodes.keySet())if(plan.terminalPosition(from,id)!=null)plan.terminalWires.add(new RailPlan.TerminalWire(from,id,pos,id));
+        for(var wireRun:runs){
+            var from=previous.put(wireRun,pos);previousStation.put(wireRun,station);
+            if(!request.wires()||from==null||from.equals(pos))continue;
+            if(holder) {
+                if(plan.externalCEE.containsKey(from))seamLaterals.put(from,lateral(station,target));
+                plan.wires.add(new RailPlan.Wire(from,pos));
+            } else for(var id:nodes.keySet())if(plan.terminalPosition(from,id)!=null)plan.terminalWires.add(new RailPlan.TerminalWire(from,id,pos,id));
+        }
         return pos;
     }
     private double lateral(double station,V point) {

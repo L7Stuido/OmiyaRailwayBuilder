@@ -34,6 +34,7 @@ public final class RailMapScreen extends Screen {
         default CompoundTag overhead(CompoundTag draft,BlockPos from,BlockPos to){throw new IllegalStateException("缺少网架模板");}
         default void buildCivil(CompoundTag draft,String ids){throw new IllegalStateException("未连接施工工具");}
         default CompoundTag groupOverhead(CompoundTag draft,String ids){throw new IllegalStateException("未连接施工工具");}
+        default CompoundTag endpointOverhead(CompoundTag draft,List<BlockPos> ends){throw new IllegalStateException("未连接施工工具");}
         default RailMapAxis axis(CompoundTag tag){return RailMapAxis.ZERO;}
         default RailPlan civilDesign(CompoundTag tag){throw new IllegalStateException("请选择单线轨基");}
         default CompoundTag designOverheadDraft(CompoundTag draft,String ids){throw new IllegalStateException("缺少网架");}
@@ -53,6 +54,7 @@ public final class RailMapScreen extends Screen {
     private Map<Integer,List<V>> inactiveLines=Map.of();
     private final Map<Integer,List<RailMapPoint>> handles=new TreeMap<>();
     private final LinkedHashSet<RailMapPoint> selection=new LinkedHashSet<>();
+    private final LinkedHashSet<BlockPos> surveyEnds=new LinkedHashSet<>();
     private List<CompoundTag> copiedSections=List.of();
     private V copyOrigin;
     private double pointerX,pointerY;
@@ -362,7 +364,7 @@ public final class RailMapScreen extends Screen {
     private void syncDraft(){
         var next=settings();invalidLane=-1;pickTurn=0;moving=List.of();
         frameIndex=0;draftOverhead=null;projectScene=null;dragFrame=-1;
-        routeQuery++;selection.clear();extendFrom=null;headingScrolled=false;deleteLane=-1;
+        routeQuery++;selection.clear();surveyEnds.clear();extendFrom=null;headingScrolled=false;deleteLane=-1;
         baseK=Math.floorMod(next.getCompound(RailProject.KEY).getInt("BaseK"),256);
         selected=doc.state().points().isEmpty()?-1:0;
         drawing=selected<0||branchDrawing();applied=-1;
@@ -604,6 +606,16 @@ public final class RailMapScreen extends Screen {
     }
     private void openMenu(double x,double y){
         closeMenu();
+        if(surveyEnds.size()>=2){
+            int w=Math.min(mapW,148);
+            int left=Math.clamp((int)x,mapX,mapX+mapW-w),top=Math.clamp((int)y,mapY,mapY+mapH-20);
+            contextButtons.add(button("设为补网区间",left,top,w,()->{
+                var draft=host.endpointOverhead(settings(),List.copyOf(surveyEnds));
+                closeMenu();retrofitStart=null;waypoints=RailExistingRoute.EMPTY;
+                tab=4;sidebarScroll=0;keepView(draft);apply(true);rebuild();
+            }));
+            return;
+        }
         var mast=mastAt(x,y);
         if(mast!=null){
             int left=Math.clamp((int)x,mapX,mapX+mapW-110),top=Math.clamp((int)y,mapY,mapY+mapH-20);
@@ -693,6 +705,7 @@ public final class RailMapScreen extends Screen {
             actions.put("向左分岔",()->startBranch(node,1));actions.put("向右分岔",()->startBranch(node,-1));
         }
         if(minecraft.level.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock){
+            actions.put(surveyEnds.contains(pos)?"移除补网端点":"选作补网端点",()->toggleSurveyEnd(pos));
             actions.put("设为补网起点",()->{retrofitStart=pos;waypoints=RailExistingRoute.EMPTY;closeMenu();message="已选起点 "+pos.toShortString()+"，右键终点";});
             if(retrofitStart!=null&&!retrofitStart.equals(pos)){
                 try{
@@ -930,6 +943,10 @@ public final class RailMapScreen extends Screen {
             line(g,a.x(),a.z(),b.x(),b.z(),0xff66e0e4,2);
             g.drawString(font,fmt(laneSpacing)+" m",(int)b.x()+8,(int)b.z()-11,0xff8ff8ff,true);
         }
+        for(var pos:surveyEnds){
+            var p=screen(pos.getX()+.5,pos.getZ()+.5);
+            g.renderOutline((int)p.x()-8,(int)p.z()-8,17,17,0xffffbb58);
+        }
         for(var point:moving.isEmpty()?selection:moving){
             var at=point.position();var origin=screen(at.x(),at.z());
             var dest=screen(at.x()+delta.x(),at.z()+delta.z());
@@ -985,7 +1002,7 @@ public final class RailMapScreen extends Screen {
         String feedback=!message.isEmpty()?message:geometryError;if(!conflicts.isEmpty())feedback="红色冲突 "+conflicts.size()+" 处 · "+feedback;
         g.drawString(font,font.plainSubstrByWidth(feedback==null?"":feedback,width-16),8,height-36,geometryError.isEmpty()?0xffe8d39c:0xffff8d82,false);
         g.drawString(font,font.plainSubstrByWidth(host.feedback(),width-16),8,height-24,0xffc4d6df,false);
-        String hint=tab==4?"左键选架 · Shift 右拖柱脚 · 右键切换方向":tab==5?"左键续画 · 右键分岔 · Ctrl 多选 · 右键建连接 · Shift 右拖 · 左 Alt 锁轴":tiles.sourceStatus()+" · "+tiles.message;
+        String hint=tab==4?"Ctrl 选实轨端点 · 右键设区间 · Shift 右拖柱脚 · 右键翻向":tab==5?"左键续画 · 右键分岔 · Ctrl 多选 · 右键建连接 · Shift 右拖 · 左 Alt 锁轴":tiles.sourceStatus()+" · "+tiles.message;
         g.drawString(font,font.plainSubstrByWidth(spanIndex>=0?spanLabel():hint,width-16),8,height-12,0xffbacdd5,false);
         super.render(g,mouseX,mouseY,partial);
         if(hovered!=null)g.renderComponentTooltip(font,List.of(Component.literal(hovered.pos().toShortString()),Component.literal(hovered.reason())),mouseX,mouseY);
@@ -1355,6 +1372,40 @@ public final class RailMapScreen extends Screen {
         int along=(int)Math.round(dx*t.x()+dz*t.z()),side=(int)Math.round(dx*t.z()-dz*t.x());
         if(side!=0||along!=0)setFrame(group,RailSpanGroup.mastKey(frameIndex,pickedMast.lane()),base.move(side,along));
     }
+    private void toggleSurveyEnd(BlockPos pos){
+        closeMenu();selection.clear();extendFrom=null;
+        if(!surveyEnds.remove(pos))surveyEnds.add(pos);
+        message="已选 "+surveyEnds.size()+" 个实轨端点 · "+(surveyEnds.size()>=2?"右键设为补网区间":"Ctrl 点击其他端点");
+    }
+    private boolean selectSurveyEnd(double x,double y){
+        var world=view.world(x-mapX,y-mapY,mapW,mapH);
+        int bx=(int)Math.floor(world.x()),bz=(int)Math.floor(world.z());
+        var level=minecraft.level;
+        var candidates=new ArrayList<BlockPos>();
+        if(loaded(new BlockPos(bx,0,bz))){
+            var chunk=level.getChunk(bx>>4,bz>>4);
+            for(int h=level.getMinBuildHeight();h<level.getMaxBuildHeight();h++){
+                var pos=new BlockPos(bx,h,bz);
+                if(chunk.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock)candidates.add(pos);
+            }
+        }
+        if(candidates.isEmpty()){
+            var near=nodeAt(x,y);
+            if(near==null)return false;
+            for(var pos:junctions)if(pos.getX()==near.pos().getX()&&pos.getZ()==near.pos().getZ()&&loaded(pos)&&
+                level.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock)candidates.add(pos);
+        }
+        if(candidates.isEmpty())return false;
+        if(candidates.size()==1){toggleSurveyEnd(candidates.getFirst());return true;}
+        candidates.sort(Comparator.comparingDouble(p->Math.abs(p.getY()-minecraft.player.getY())));
+        showEndpointLayer(candidates,0,x,y);return true;
+    }
+    private void showEndpointLayer(List<BlockPos> layers,int index,double x,double y){
+        closeMenu();var pos=layers.get(index);int w=Math.min(148,mapW);
+        int left=Math.clamp((int)x,mapX,mapX+mapW-w),top=Math.clamp((int)y,mapY,Math.max(mapY,mapY+mapH-42));
+        contextButtons.add(button("轨面 Y "+pos.getY()+" · 换层",left,top,w,()->showEndpointLayer(layers,(index+1)%layers.size(),x,y)));
+        contextButtons.add(button(surveyEnds.contains(pos)?"移除补网端点":"选作补网端点",left,top+21,w,()->toggleSurveyEnd(pos)));
+    }
     @Override public boolean mouseClicked(double x,double y,int button){
         pointerX=x;pointerY=y;
         if(scene)return super.mouseClicked(x,y,button);
@@ -1383,14 +1434,15 @@ public final class RailMapScreen extends Screen {
         if(button==0&&ctrl()){
             try{
                 var pick=pointAt(x,y);
-                if(pick==null)throw new IllegalArgumentException("请 Ctrl 点击控制点或彩色节点");
+                if((tab==4||pick==null||!surveyEnds.isEmpty())&&selectSurveyEnd(x,y))return true;
+                if(pick==null||!surveyEnds.isEmpty())throw new IllegalArgumentException("请 Ctrl 点击实轨方块或已铺轨道节点");
                 extendFrom=null;
                 if(!selection.remove(pick))selection.add(pick);
                 message="已选 "+selection.size()+" 点"+(selection.size()==2?" · 右键建立连接":"")+" · Ctrl+C 复制 · Shift 右拖移动";
             }catch(IllegalArgumentException ex){message=ex.getMessage();}
             return true;
         }
-        if(button==0)selection.clear();
+        if(button==0){selection.clear();surveyEnds.clear();}
         if(button==0&&diagnosticPlan!=null){
             int hit=nearestSpan(x,y);
             if(hit>=0){
@@ -1476,6 +1528,7 @@ public final class RailMapScreen extends Screen {
             message="直线方向 "+fmt(Math.toDegrees(lockedAngle()))+"°";return true;
         }if(inside(x,y)){view=view.zoom(vertical,x-mapX,y-mapY,mapW,mapH);return true;}if(x<panel&&y>=60){sidebarScroll=Math.clamp(sidebarScroll-(int)(vertical*24),0,Math.max(0,(tab==2?490:tab==4?547:tab==5?laneToolsY()+190+22*(RailProject.others(settings()).size()+1):420)-height+42));rebuild();return true;}return super.mouseScrolled(x,y,horizontal,vertical);}
     @Override public boolean keyPressed(int key,int scan,int modifiers){
+        if(key==GLFW.GLFW_KEY_ESCAPE&&contextButtons.isEmpty()&&!surveyEnds.isEmpty()){surveyEnds.clear();message="";return true;}
         if(key==GLFW.GLFW_KEY_LEFT_ALT)leftAltHeld=true;
         if(key==GLFW.GLFW_KEY_LEFT_SHIFT||key==GLFW.GLFW_KEY_RIGHT_SHIFT)shiftHeld=true;
         if(key==GLFW.GLFW_KEY_LEFT_CONTROL||key==GLFW.GLFW_KEY_RIGHT_CONTROL)ctrlHeld=true;
