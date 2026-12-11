@@ -21,17 +21,15 @@ public final class RailScenePreview {
         var scene=map.sceneSnapshot();if(scene==null)return;
         var stack=event.getPoseStack();var camera=event.getCamera().getPosition();
         var buffers=mc.renderBuffers().bufferSource();var lines=buffers.getBuffer(RenderType.lines());
-        stack.pushPose();
         try{
-            stack.translate(-camera.x,-camera.y,-camera.z);
             scene.layers().forEach((color,segments)->{
-                for(var segment:segments)line(lines,stack,segment.from(),segment.to(),color);
+                for(var segment:segments)line(lines,stack,camera,segment.from(),segment.to(),color);
             });
-        }finally{stack.popPose();buffers.endBatch(RenderType.lines());}
+        }finally{buffers.endBatch(RenderType.lines());}
     }
-    private static void line(VertexConsumer lines,PoseStack stack,Vec3 a,Vec3 b,int color){
+    private static void line(VertexConsumer lines,PoseStack stack,Vec3 camera,Vec3 a,Vec3 b,int color){
         if(a==null||b==null)return;
         var d=b.subtract(a).normalize();var matrix=stack.last();
-        for(var v:new Vec3[]{a,b})lines.addVertex(matrix,(float)v.x,(float)v.y,(float)v.z).setColor(color).setNormal(matrix,(float)d.x,(float)d.y,(float)d.z);
+        for(var v:new Vec3[]{a,b})lines.addVertex(matrix,(float)(v.x-camera.x),(float)(v.y-camera.y),(float)(v.z-camera.z)).setColor(color).setNormal(matrix,(float)d.x,(float)d.y,(float)d.z);
     }
 }

@@ -4,7 +4,7 @@ import cn.axiomroads.loft.core.RailPath.V;
 import java.util.*;
 import net.minecraft.world.phys.Vec3;
 
-/** Immutable map geometry shared by the fullscreen inspection and the Axiom viewport. */
+/** Map geometry shared by the fullscreen inspection and the Axiom viewport. */
 public final class RailMapScene {
     public record Line(Vec3 from,Vec3 to){}
     private final Map<Integer,List<Line>> layers=new LinkedHashMap<>();
@@ -14,7 +14,7 @@ public final class RailMapScene {
     private void add(int color,Vec3 a,Vec3 b){
         if(a!=null&&b!=null&&a.distanceToSqr(b)>1e-10)layers.computeIfAbsent(color,k->new ArrayList<>()).add(new Line(a,b));
     }
-    RailMapScene(Map<Integer,List<V>> routes,RailPlan overhead,int selectedSpan){
+    RailMapScene(Map<Integer,List<V>> routes,RailPlan overhead){
         routes.forEach((id,line)->{
             for(int i=1;i<line.size();i++){
                 var a=RailPlan.vec(line.get(i-1));var b=RailPlan.vec(line.get(i));
@@ -33,14 +33,14 @@ public final class RailMapScene {
         for(var w:overhead.terminalWires)add(0xff91dca8,overhead.terminalPosition(w.from(),w.fromId()),overhead.terminalPosition(w.to(),w.toId()));
         for(var w:overhead.pwWires)for(boolean tension:new boolean[]{false,true})
             add(tension?0xffdad8bc:0xffffce4a,overhead.pwPosition(w.from(),w.port(),tension),overhead.pwPosition(w.to(),w.toPort(),tension));
-        if(selectedSpan>=0&&selectedSpan<overhead.contactSpans.size()){
-            var span=overhead.contactSpans.get(selectedSpan);
-            var start=RailPlan.vec(span.from());
-            var end=RailPlan.vec(span.to());
-            add(0xffff7045,start.add(0,.08,0),end.add(0,.08,0));
-            for(var v:List.of(start,end))add(0xffff7045,v.add(0,-.5,0),v.add(0,.5,0));
-        }
         for(var s:overhead.struts)add(0xff83cfee,s.from().getCenter(),s.to().getCenter());
+    }
+    void highlight(RailPlan.ContactSpan span){
+        int color=0xffff7045;
+        layers.remove(color);
+        var start=RailPlan.vec(span.from());var end=RailPlan.vec(span.to());
+        add(color,start.add(0,.08,0),end.add(0,.08,0));
+        for(var v:List.of(start,end))add(color,v.add(0,-.5,0),v.add(0,.5,0));
     }
     private static Vec3 corner(net.minecraft.core.BlockPos at,RailPose pose,int i){
         var v=new Vec3((i&1)==0?.06:.94,(i&2)==0?.06:.94,(i&4)==0?.06:.94);

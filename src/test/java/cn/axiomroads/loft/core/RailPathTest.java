@@ -6,6 +6,14 @@ import cn.axiomroads.loft.core.RailPath.V;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RailPathTest {
+    @Test void distantStraightKeepsItsAxisAtTheBridgeBoundary(){
+        var start=new V(14583130.5,110.5,11781613.5);
+        var end=start.add(new V(0,0,96));
+        for(int i=0;i<=768;i++)
+            assertEquals(start.x(),start.lerp(end,i/768d).x(),"constant rail axis drifted");
+        var path=new RailPath(List.of(start,end),false,0);
+        assertEquals(start.add(new V(0,0,32)),path.at(32));
+    }
     @Test void shortParallelCrossoverUsesAvailableRadiusInBothDirections(){
         var a=new V(0,64,0);var b=new V(8,64,32);var heading=new V(0,0,1);
         var forward=new RailPath(List.of(a,b),false,0,RailAlignment.Spec.nodes(0),null,heading,heading);

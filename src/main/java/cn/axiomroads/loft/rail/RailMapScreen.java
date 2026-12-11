@@ -437,6 +437,8 @@ public final class RailMapScreen extends Screen {
         refreshNodes();pickTurn=turn;message="点击轨道节点，绿色为已铺设，青色为已检查的草稿";
     }
     private boolean scene;
+    private RailSpanCamera orbit;
+    public RailSpanCamera spanCamera(){return scene?orbit:null;}
     public boolean showsWorld(){return scene;}
     RailMapScene sceneSnapshot(){return scene?projectScene:null;}
     private void openScene(){
@@ -445,7 +447,9 @@ public final class RailMapScreen extends Screen {
         if(!polyline.isEmpty())lines.put(doc.activeId(),polyline);
         var plan=settings().contains("RailExisting")?overheadPlan():null;
         if(lines.isEmpty()&&plan==null)throw new IllegalArgumentException("请先绘制一条线路");
-        inspect(plan);projectScene=new RailMapScene(lines,plan,spanIndex);
+        inspect(plan);projectScene=new RailMapScene(lines,plan);
+        orbit=null;
+        if(spanIndex>=0)sceneSpan(spanIndex);
         scene=true;rebuild();
     }
     private RailPlan diagnosticPlan;
@@ -477,8 +481,12 @@ public final class RailMapScreen extends Screen {
         return found;
     }
     private void sceneSpan(int index){
+        var span=diagnosticPlan.contactSpans.get(index);
+        var camera=minecraft.gameRenderer.getMainCamera();
+        var framed=RailSpanCamera.frame(span.from(),span.to(),orbit==null?camera.getYRot():orbit.yaw());
+        orbit=orbit==null?framed:new RailSpanCamera(framed.target(),framed.radius(),orbit.yaw(),orbit.pitch());
+        projectScene.highlight(span);
         spanIndex=index;
-        openScene();
     }
     private int frameIndex;
     private RailPlan.Mast pickedMast;
@@ -1439,7 +1447,11 @@ public final class RailMapScreen extends Screen {
         }catch(RuntimeException ex){message=ex.getMessage();}
         return true;
     }
-    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy){if(scene){if(button==1&&minecraft.player!=null){minecraft.player.turn(dx*2,dy*2);return true;}return super.mouseDragged(x,y,button,dx,dy);}if(button==1&&dragFrame>=0)return true;if(button==1&&!moving.isEmpty()){dragX=x;dragY=y;return true;}if(button==1&&rightDown){
+    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy){if(scene){
+            if(button==1&&orbit!=null){orbit=orbit.orbit(dx,dy);return true;}
+            if(button==1&&minecraft.player!=null){minecraft.player.turn(dx*2,dy*2);return true;}
+            return super.mouseDragged(x,y,button,dx,dy);
+        }if(button==1&&dragFrame>=0)return true;if(button==1&&!moving.isEmpty()){dragX=x;dragY=y;return true;}if(button==1&&rightDown){
             if(!rightDragged&&Math.hypot(x-rightX,y-rightY)>3){rightDragged=true;view=view.pan(x-rightX,y-rightY);}
             else if(rightDragged)view=view.pan(dx,dy);
             return true;

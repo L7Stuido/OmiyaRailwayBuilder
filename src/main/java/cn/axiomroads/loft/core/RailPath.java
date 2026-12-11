@@ -14,7 +14,10 @@ public final class RailPath {
         public double horizontal() { return Math.hypot(x,z); }
         public V unit() { double l=length(); require(l>1e-8,"路径包含重合点或回折尖点"); return mul(1/l); }
         public double distance(V b) { return sub(b).length(); }
-        public V lerp(V b,double t) { return mul(1-t).add(b.mul(t)); }
+        public V lerp(V b,double t) {
+            if(t==1)return b;
+            return new V(Math.fma(b.x-x,t,x),Math.fma(b.y-y,t,y),Math.fma(b.z-z,t,z));
+        }
         public boolean finite() { return Double.isFinite(x)&&Double.isFinite(y)&&Double.isFinite(z); }
     }
     public record Frame(V center,V tangent,V normal) {}

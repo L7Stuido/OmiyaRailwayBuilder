@@ -77,10 +77,11 @@ class MixinTransformTest {
             }
             assertEquals(1,shortcuts,"Alt+D must hook Axiom's guarded keybind dispatch exactly once");
             assertTrue(editorNode.methods.stream().filter(m->m.name.equals("isActiveInternal")).flatMap(m->java.util.stream.StreamSupport.stream(m.instructions.spliterator(),false)).anyMatch(i->i instanceof MethodInsnNode c&&c.name.contains("acl$mapOwnsInput")),"Map screen must own input instead of Axiom's background tools");
-            for(String target:new String[]{"com.moulberry.axiom.editor.windows.MainMenuBar","net.minecraft.client.renderer.GameRenderer"}) {
+            for(String target:new String[]{"com.moulberry.axiom.editor.windows.MainMenuBar","net.minecraft.client.renderer.GameRenderer","net.minecraft.client.Camera"}) {
                 try(var stream=service.getResourceAsStream(target.replace('.','/')+".class")) {
                     assertNotNull(stream);var transformed=new ClassNode();new ClassReader(transformer.transformClass(environment,target,stream.readAllBytes())).accept(transformed,0);
                     int hooks=0;String method=target.endsWith("MainMenuBar")?"render":"renderLevel",hook=target.endsWith("MainMenuBar")?"acl$mapButton":"acl$mapOnly";
+                    if(target.endsWith(".Camera")){method="setup";hook="acl$frameSelectedSpan";}
                     for(var m:transformed.methods){if((m.access&(Opcodes.ACC_ABSTRACT|Opcodes.ACC_NATIVE))==0)new Analyzer<>(new BasicVerifier()).analyze(transformed.name,m);if(m.name.equals(method))for(var i:m.instructions)if(i instanceof MethodInsnNode c&&c.name.contains(hook))hooks++;}
                     assertEquals(1,hooks,"Map button/render hook missing or duplicated in "+target);
                 }
