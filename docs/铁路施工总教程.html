@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路施工总教程 · Connected Loft alpha.54</title>
+<title>铁路施工总教程 · Connected Loft alpha.55</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.54</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.55</p>
 <h1>铁路施工总教程</h1>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
 <p>两个入口都在同一张地图里。打开 <strong>Axiom → 钢笔工具 → 形状 → 铁路</strong>，点<strong>「二维地图（全屏定线）」</strong>。</p>
@@ -38,7 +38,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.54。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.55。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
@@ -66,7 +66,9 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 
 <h3 id="retrofit">2　选要架网的那段铁路</h3>
 <p><strong>手里有刚铺轨的股道草稿。</strong>在「股道」勾选要一起架网的股道，点<strong>「② 勘测实轨网架」</strong>。靠近线路，让沿线区块加载。地图会切到「网架」，可以直接开始调架。</p>
-<p><strong>世界里已经有轨道，手里没有草稿。</strong>留在「网架」，按住 <kbd>Ctrl</kbd>，用左键点实轨端点。选中的端点会出现橙框，再点一次可取消。松开 Ctrl，右键地图，点<strong>「设为补网区间」</strong>。</p>
+<p><strong>给整个车站补网。</strong>把站场中间移到地图中心。在右上角用「实轨」调节探测半径，默认 512 格，每档 16 格，范围 128～1024 格。长 1600 格的车站可先选 896 格，等右上角进度消失，确认两端的灰线和绿色节点都出现。平移地图后会补读新区域，半径随工程保存。</p>
+<p><strong>选区间。</strong>留在「网架」，按住 <kbd>Ctrl</kbd>，用左键点实轨端点。选中的端点会出现橙框，再点一次可取消。松开 Ctrl，右键地图，点<strong>「设为补网区间」</strong>。</p>
+<p><strong>手动加装 P&amp;W 腕臂。</strong>先在物品配置页调整腕臂，再对准微调过的柱身侧面放置。新腕臂会跟随柱子的高度、水平位移和旋转。旧版已装歪的腕臂需要拆下重放。</p>
 <figure><img src="rail-guide-assets/station/14-turnout-ends.png" alt="一进两出的道岔，进线端、主线端和支线端各有一个橙框"><figcaption>一条直线选两端。有道岔时，选图中的三个橙框，工具会沿真实钢轨找到中间的岔心。</figcaption></figure>
 <p>每对可达端点之间取沿轨长度最短的路径，共用轨段只架一次。两条平行股道即使互不连通，也可各选首尾，共选四点，一起勘测。同一位置有上下两层轨道时，先按「轨面 Y」换层，再点「选作补网端点」。</p>
 <p><strong>想让一座门架跨两股或更多股时，沿每股的行车方向选首尾。</strong>三条独立股道选六个端点。一进三出的道岔选进线端和三个出口。勘测后选中一架，左栏的「门架 3 / 6 · 2 股」表示第 3 架所在位置穿过两条选中的实轨。</p>
@@ -124,7 +126,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <section id="edit">
 <h2>按需要精调线路和网架</h2>
 <details id="lanes"><summary>画直线、调底图、移动或复制整股</summary>
-<p id="map44"><strong>看底图。</strong>顶部 Xaero 滑块调节地表图的混合度。放大到显示「Xaero 1m」可看一格宽的地物。灰线表示已加载的实轨。</p>
+<p id="map44"><strong>看底图。</strong>顶部 Xaero 滑块调节地表图的混合度。放大到显示「Xaero 1m」可看一格宽的地物。灰线表示探测到的实轨。实轨探测可读取视距外已保存的区块，联机需两端使用相同版本。</p>
 <p><strong>指定方向。</strong>在「股道」点「基准方向」打开轮盘。K00 指向南，K64 指向东。在轮盘内滚动可微调基准，每档 1/256 圈。在地图上设点时按住 Shift 锁直，滚轮从当前线路方向附近切换 32 个方向，每档 11.25°。看到方向线合适时左键放点。</p>
 <figure><img src="rail-guide-assets/network/12-direction-dial.jpg" loading="lazy" alt="股道页展开基准方向轮盘，地图上显示锁直方向"><figcaption>轮盘用来定基准，地图上的 Shift 加滚轮用来选铺设方向。</figcaption></figure>
 <p><strong>移动。</strong>Ctrl 左键多选节点，Shift 加右键拖动任一选中点，整组一起移动。拖动中按住左 Alt，可沿基准方向或其垂线移动。要移动整股，先点该股的「编辑」，再按 Ctrl+A。设置中心间距并按 W 开启吸附，拖到青色间距标记出现时松手。</p>
@@ -163,7 +165,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <dl>
 <dt>P1 提示地面没有记录</dt><dd>前往起点，等地表区块加载，或先在「股道」填「轨面 Y」并点「统一轨面高度」，再放第一个点。</dd>
 <dt>Ctrl 选了两个点，右键只有「建立连接」</dt><dd>当前选中的是草稿节点。要补网，切到「网架」，按 Ctrl 重新点世界里已铺的实轨端点，确认有橙框。</dd>
-<dt>选了道岔，勘测却找不到区间</dt><dd>确认沿线区块已加载，并把需要覆盖的每个出口选上。独立股道各选两端。特别长的区间分次选择，每条连续参考线最多 512 段、4000 米。</dd>
+<dt>选了道岔，勘测却找不到区间</dt><dd>将站场移到地图中心，调大「实轨」半径，等探测完成。把需要覆盖的每个出口选上。独立股道各选两端。特别长的区间分次选择，每条连续参考线最多 512 段、4000 米。</dd>
 <dt>右键只有续画，或渡线提示半径不足</dt><dd>要设岔就选线路中间有前后两段的节点。要建渡线，把两点沿行车方向拉开些，再用「建立连接」。两股横向只隔几格，也需要足够的纵向距离来转弯。</dd>
 <dt>保存网架提示缺少腕臂或端子</dt><dd>检查 Axiom 当前剪贴板里是否包含 P&amp;W 腕臂或 CEE 接触网端子。单有柱、横杆或供电绝缘子不能提供接触线挂点。重新复制后到「网架」点「保存剪贴板网架」。</dd>
 <dt>有杆没线，或弯道上接触线偏出轨心</dt><dd>在钢笔「网架与柱脚」检查「自动连线」，核对前后两架都有兼容挂点。用「最大偏差跨」找到位置，缩短杆距或调整腕臂，再勘测。准备重建已有网架时，先撤回上一笔架网施工。</dd>

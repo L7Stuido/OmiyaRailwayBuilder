@@ -31,6 +31,30 @@ import java.util.*;
 @PrefixGameTestTemplate(false)
 public class RailPWGameTests {
     @GameTest(template="empty")
+    public static void placedArmInheritsMastPose(GameTestHelper h){
+        var level=h.getLevel();var mast=h.absolutePos(new BlockPos(42,25,24));
+        level.setBlock(mast,paw("lattice_mast_galvanized").setValue(AbstractRotatableBlock.FACING,Direction.EAST),2|16);
+        var pivot=new RailPose(.25,.125,-.375,Math.PI/16);
+        RailPoseStore.set(level,mast,pivot);
+        var player=FakePlayerFactory.get(level,new GameProfile(UUID.randomUUID(),"ACL_Arm55"));
+        player.setPos(mast.east(3).getCenter());player.setYRot(90);
+        var hand=net.minecraft.world.InteractionHand.MAIN_HAND;
+        var item=paw("cantilever_brown").getBlock().asItem();
+        var stack=new net.minecraft.world.item.ItemStack(item);
+        player.setItemInHand(hand,stack);
+        var where=net.minecraft.world.phys.Vec3.atLowerCornerOf(mast).add(pivot.point(new net.minecraft.world.phys.Vec3(.8,.5,.5)));
+        var hit=new net.minecraft.world.phys.BlockHitResult(where,Direction.EAST,mast,false);
+        var context=new net.minecraft.world.item.context.BlockPlaceContext(player,hand,stack,hit);
+        h.assertTrue(item instanceof de.mrjulsen.paw.item.CantileverBlockItem<?>,"wrong arm item "+item);
+        h.assertTrue(((net.minecraft.world.item.BlockItem)item).place(context).consumesAction(),"P&W rejected arm");
+        var arm=mast.east();var pose=RailPoseStore.get(level,arm);
+        h.assertTrue(level.getBlockEntity(arm) instanceof CantileverBlockEntity&&pose!=null,"missing placed arm or pose");
+        var expected=pivot.point(new net.minecraft.world.phys.Vec3(1.5,.5,.5));
+        h.assertTrue(pose.point(new net.minecraft.world.phys.Vec3(.5,.5,.5)).add(1,0,0).distanceTo(expected)<1e-8
+            &&pose.radians()==pivot.radians(),"arm rotated about its own block");
+        h.succeed();
+    }
+    @GameTest(template="empty")
     public static void nativeOcclusionNeverExtendsInputRay(GameTestHelper h){
         var from=new net.minecraft.world.phys.Vec3(500.222,-46,-1100.517);
         var end=from.add(0,0,4);

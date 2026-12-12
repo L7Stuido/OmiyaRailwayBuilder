@@ -81,6 +81,12 @@ public final class RailPoseStore {
     static void set(ServerLevel level,BlockPos pos,RailPose pose){
         set(level.getChunkAt(pos),pos,pose);
     }
+    public static void attachArm(ServerLevel level,BlockPos support,BlockPos arm){
+        var pivot=get(level,support);
+        if(pivot==null||get(level,arm)!=null||!RailPWConfig.isCantilever(level.getBlockState(arm)))return;
+        var offset=RailPose.at(arm,support,pivot.radians(),pivot.dx(),pivot.dz());
+        set(level,arm,new RailPose(offset.dx(),pivot.dy(),offset.dz(),pivot.radians()));
+    }
     private static void set(LevelChunk chunk,BlockPos pos,RailPose pose){
         var data=chunk.getExistingDataOrNull(POSES);
         if(Objects.equals(data==null?null:data.entries.get(pos),pose))return;

@@ -19,6 +19,44 @@ import java.util.*;
 
 @GameTestHolder("axiom_connected_loft") @PrefixGameTestTemplate(false)
 public class RailMapGameTests {
+    @GameTest(template="empty",batch="mapQueued",timeoutTicks=600)
+    public static void mapReadsRemoteTracksAcrossChunks(GameTestHelper h){
+        var origin=new BlockPos(-21001,141,-23003);
+        var scan=new RailTrackScan(origin.getX(),origin.getZ(),1024);
+        var far=origin.south(1024);
+        h.assertTrue(scan.contains(far)&&!scan.contains(far.south())&&scan.chunks().contains(new net.minecraft.world.level.ChunkPos(far))
+            &&RailTrackScan.snapRadius(64)==128&&RailTrackScan.snapRadius(2048)==1024,"wrong scan radius");
+        var level=h.getLevel();var player=player(h,"ACL_Track55",origin);
+        var tracks=new HashMap<BlockPos,RailTrackView.Track>();
+        var state=com.simibubi.create.AllBlocks.TRACK.getDefaultState().setValue(com.simibubi.create.content.trains.track.TrackBlock.SHAPE,
+            com.simibubi.create.content.trains.track.TrackShape.ZO);
+        var chunks=new LinkedHashSet<net.minecraft.world.level.ChunkPos>();
+        for(int i=0;i<=64;i++){
+            var pos=far.north(i);level.setBlock(pos,state,2|16);
+            chunks.add(new net.minecraft.world.level.ChunkPos(pos));
+        }
+        for(var pos:chunks){
+            var tag=net.minecraft.world.level.chunk.storage.ChunkSerializer.write(level,level.getChunk(pos.x,pos.z));
+            for(var entry:RailTrackScan.saved(pos,tag))tracks.put(entry.pos(),entry);
+        }
+        var remote=level.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        h.assertTrue(!remote.hasChunkAt(far)&&tracks.size()==65,"saved rails missing");
+        var view=new RailTrackView(remote,tracks);
+        var route=RailExistingRoute.between(view,far.north(64),far);
+        route.verify(level);
+        h.assertTrue(RailEndpointSurvey.routes(view,List.of(far.north(64),far)).size()==1,"remote routing failed");
+        var unknown=new net.minecraft.world.level.ChunkPos(origin.west(891));chunks.add(unknown);
+        var query=new RailMapPackets.TrackQuery(UUID.randomUUID(),1,level.dimension().location(),List.copyOf(chunks));
+        var received=new HashSet<BlockPos>();
+        RailTrackService.request(player,query,result->{
+            result.entries().forEach(t->received.add(t.pos()));
+            if(result.done())h.runAfterDelay(1,()->{
+                h.assertTrue(result.error().isEmpty()&&received.equals(tracks.keySet()),"incomplete track reply "+result.error());
+                h.assertTrue(level.getChunkSource().getChunkNow(unknown.x,unknown.z)==null,"scanner loaded unknown terrain");
+                h.succeed();
+            });
+        });
+    }
     @GameTest(template="empty",timeoutTicks=80)
     public static void mapRadiusEditsPreserveOtherBendsAndSyncChecksAllParameters(GameTestHelper h) {
         var doc=new RailMapDocument(new CompoundTag());var points=List.of(new V(0.5,64.5,0.5),new V(.5,64.5,600.5),new V(240.5,64.5,900.5),new V(240.5,64.5,1500.5));

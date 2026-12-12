@@ -8,6 +8,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** No client window: inspect the exact compiled widget and installed optional API. */
 class RailMapCompatibilityTest {
+    @Test void remoteTracksCheckRealClientChunkPresence() throws Exception {
+        var service=new TestMixinService();
+        boolean cacheChecked=false;
+        for(var name:new String[]{"RailTrackView","RailMapTracks"}){
+            var type=service.getClassNode("cn.axiomroads.loft.rail."+name);
+            for(var method:type.methods)for(var insn:method.instructions)if(insn instanceof MethodInsnNode call){
+                assertFalse(call.name.equals("hasChunkAt")||call.name.equals("hasChunk"),"ClientLevel always reports chunks present");
+                if(call.name.equals("getChunkNow"))cacheChecked=true;
+            }
+        }
+        assertTrue(cacheChecked);
+    }
     @Test void radiusVisibilityUsesScreenHeightAndApplyAlwaysCallsHost() throws Exception {
         var service=new TestMixinService();
         var screen=service.getClassNode("cn.axiomroads.loft.rail.RailMapScreen");

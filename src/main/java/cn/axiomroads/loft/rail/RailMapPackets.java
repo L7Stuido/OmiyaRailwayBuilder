@@ -7,6 +7,11 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.core.BlockPos;
+import com.simibubi.create.content.trains.track.BezierConnection;
+import cn.axiomroads.loft.rail.RailTrackView.Track;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import java.util.*;
 import java.util.function.Consumer;
@@ -16,6 +21,37 @@ import static cn.axiomroads.loft.core.RailPath.require;
 public final class RailMapPackets {
     public static Consumer<Tile> tiles=t->{};
     static Consumer<RouteResult> routes=t->{};
+    static Consumer<TrackResult> tracks=t->{};
+    record TrackQuery(UUID session,int sequence,ResourceLocation dimension,List<ChunkPos> chunks) implements CustomPacketPayload {
+        static final int BATCH=256;
+        static final Type<TrackQuery> TYPE=new Type<>(id("map_track_query"));
+        static final StreamCodec<FriendlyByteBuf,TrackQuery> CODEC=StreamCodec.of((b,p)->{
+            b.writeUUID(p.session);b.writeVarInt(p.sequence);b.writeResourceLocation(p.dimension);
+            b.writeCollection(p.chunks,FriendlyByteBuf::writeChunkPos);
+        },b->new TrackQuery(b.readUUID(),b.readVarInt(),b.readResourceLocation(),
+            b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,BATCH),FriendlyByteBuf::readChunkPos)));
+        public Type<TrackQuery> type(){return TYPE;}
+    }
+    record TrackResult(UUID session,int sequence,List<Track> entries,boolean done,String error) implements CustomPacketPayload {
+        static final Type<TrackResult> TYPE=new Type<>(id("map_tracks"));
+        static final StreamCodec<FriendlyByteBuf,TrackResult> CODEC=StreamCodec.of((b,p)->{
+            b.writeUUID(p.session);b.writeVarInt(p.sequence);b.writeBoolean(p.done);b.writeUtf(p.error,2048);
+            b.writeCollection(p.entries,(buf,track)->{
+                buf.writeBlockPos(track.pos());buf.writeVarInt(Block.getId(track.state()));
+                buf.writeCollection(track.links().values(),(out,link)->out.writeNbt(link.write(track.pos())));
+            });
+        },b->{
+            var session=b.readUUID();int sequence=b.readVarInt();boolean done=b.readBoolean();var error=b.readUtf(2048);
+            List<Track> entries=b.readList(buf->{
+                var pos=buf.readBlockPos();var state=Block.stateById(buf.readVarInt());
+                var links=new LinkedHashMap<BlockPos,BezierConnection>();
+                for(var c:buf.readList(in->new BezierConnection(in.readNbt(),pos)))links.put(c.bePositions.getSecond(),c);
+                return new Track(pos,state,links);
+            });
+            return new TrackResult(session,sequence,entries,done,error);
+        });
+        public Type<TrackResult> type(){return TYPE;}
+    }
     record RouteQuery(UUID session,int sequence,ResourceLocation dimension,int page,net.minecraft.core.BlockPos node,double x,double z) implements CustomPacketPayload {
         static final Type<RouteQuery> TYPE=new Type<>(id("map_route_query"));
         static final StreamCodec<FriendlyByteBuf,RouteQuery> CODEC=StreamCodec.of((b,p)->{
@@ -79,6 +115,11 @@ public final class RailMapPackets {
         static Tile failed(UUID session,Key key,String message){short[] g=new short[RailMapGeometry.SAMPLES],w=g.clone();Arrays.fill(g,RailMapGeometry.UNKNOWN);Arrays.fill(w,RailMapGeometry.UNKNOWN);return new Tile(session,key,g,w,new byte[g.length],message.substring(0,Math.min(512,message.length())));}
     }
     static void register(PayloadRegistrar r) {
+        r.playToServer(TrackQuery.TYPE,TrackQuery.CODEC,(p,c)->{
+            try{RailTrackService.request((ServerPlayer)c.player(),p,c::reply);}
+            catch(RuntimeException e){c.reply(new TrackResult(p.session,p.sequence,List.of(),true,RailTerrainPackets.message(e)));}
+        });
+        r.playToClient(TrackResult.TYPE,TrackResult.CODEC,(p,c)->tracks.accept(p));
         r.playToServer(RouteQuery.TYPE,RouteQuery.CODEC,(p,c)->{
             try{route((ServerPlayer)c.player(),p,c::reply);}
             catch(RuntimeException e){c.reply(new RouteResult(p.session,p.sequence,new net.minecraft.nbt.CompoundTag(),RailTerrainPackets.message(e)));}

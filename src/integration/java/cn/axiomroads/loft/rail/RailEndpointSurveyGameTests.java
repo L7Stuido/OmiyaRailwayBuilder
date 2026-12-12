@@ -61,6 +61,23 @@ public class RailEndpointSurveyGameTests {
             h.assertTrue(reply.success(),reply.message());
             var ends=List.of(trunk.curves.getFirst().bePositions.getFirst(),trunk.terminals.getFirst(),new RailPlan(branch).terminals.getFirst());
             var routes=RailEndpointSurvey.routes(level,ends);
+            var saved=new ArrayList<RailTrackView.Track>();
+            var positions=new HashSet<net.minecraft.world.level.ChunkPos>();
+            for(var route:routes)route.referencePositions(pos->positions.add(new net.minecraft.world.level.ChunkPos(pos)));
+            for(var pos:positions){
+                var tag=net.minecraft.world.level.chunk.storage.ChunkSerializer.write(level,level.getChunk(pos.x,pos.z));
+                saved.addAll(RailTrackScan.saved(pos,tag));
+            }
+            var packet=new RailMapPackets.TrackResult(UUID.randomUUID(),1,saved,true,"");
+            var buf=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            var remote=new RailTrackView(level.getServer().getLevel(net.minecraft.world.level.Level.NETHER),new HashMap<>());
+            try{
+                RailMapPackets.TrackResult.CODEC.encode(buf,packet);
+                for(var t:RailMapPackets.TrackResult.CODEC.decode(buf).entries())remote.remote().put(t.pos(),t);
+            }finally{buf.release();}
+            var probed=RailEndpointSurvey.routes(remote,ends);
+            h.assertTrue(probed.equals(routes),"saved turnout changed during transfer");
+            probed.forEach(route->route.verify(level));
             h.assertTrue(routes.equals(RailEndpointSurvey.routes(level,ends.reversed())),"order-dependent selection");
             h.assertTrue(routes.size()==2&&routes.stream().mapToInt(r->r.edges().size()).sum()==track.curves.size(),"repeated or missing turnout segments");
             var group=new RailSpanGroup(routes.subList(1,2),false,0);

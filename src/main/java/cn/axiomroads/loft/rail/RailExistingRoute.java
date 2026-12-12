@@ -130,8 +130,8 @@ public record RailExistingRoute(List<Edge> edges) {
         require(level.getBlockEntity(pos) instanceof TrackBlockEntity,"请选择真实曲线轨道节点："+pos.toShortString());
         return (TrackBlockEntity)level.getBlockEntity(pos);
     }
-    static boolean ordinary(Level level,BlockPos pos){
-        return level.hasChunkAt(pos)&&level.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.TrackBlock
+    static boolean ordinary(RailTrackView level,BlockPos pos){
+        return level.getBlockState(pos).getBlock() instanceof com.simibubi.create.content.trains.track.TrackBlock
             &&!(level.getBlockState(pos).getBlock() instanceof com.lhwdev.minecraft.railx.flexiTrack.FlexiTrackBlock);
     }
     private static BlockPos step(BlockPos from,BlockPos to){
@@ -142,6 +142,9 @@ public record RailExistingRoute(List<Edge> edges) {
     }
     private static int cells(BlockPos from,BlockPos to){return Math.max(Math.abs(to.getX()-from.getX()),Math.abs(to.getZ()-from.getZ()));}
     static Edge straight(Level level,BlockPos from,BlockPos to){
+        return straight(new RailTrackView(level),from,to);
+    }
+    static Edge straight(RailTrackView level,BlockPos from,BlockPos to){
         var direction=step(from,to);int count=cells(from,to);require(count<=128,"普通直轨参考段超限");
         var axis=RailPlan.point(net.minecraft.world.phys.Vec3.atLowerCornerOf(direction)).unit();
         var initial=level.getBlockState(from);V a=null,b=null,up=null,lastUp=null;
@@ -149,11 +152,11 @@ public record RailExistingRoute(List<Edge> edges) {
             var pos=from.offset(direction.multiply(i));
             require(ordinary(level,pos),"轨道不连续或区块未加载："+pos.toShortString());
             var state=level.getBlockState(pos);var track=(com.simibubi.create.content.trains.track.ITrackBlock)state.getBlock();
-            var axes=track.getTrackAxes(level,pos,state);
+            var axes=track.getTrackAxes(level.world(),pos,state);
             require(state.getBlock()==initial.getBlock()&&axes.size()==1&&Math.abs(RailPlan.point(axes.getFirst()).unit().dot(axis))>1-1e-8,"普通直轨材质或方向变化，请分段选取："+pos.toShortString());
-            if(i!=0&&i!=count)require(!(level.getBlockEntity(pos) instanceof TrackBlockEntity node)||node.getConnections().isEmpty(),"区间内存在曲线分支，请在节点处分段");
-            var center=RailPlan.point(pos.getBottomCenter()).add(new V(0,track.getElevationAtCenter(level,pos,state),0));
-            var normal=RailPlan.point(track.getUpNormal(level,pos,state)).unit();
+            if(i!=0&&i!=count)require(level.connections(pos).isEmpty(),"区间内存在曲线分支，请在节点处分段");
+            var center=RailPlan.point(pos.getBottomCenter()).add(new V(0,track.getElevationAtCenter(level.world(),pos,state),0));
+            var normal=RailPlan.point(track.getUpNormal(level.world(),pos,state)).unit();
             if(i==0){a=center;up=normal;}
             require(center.distance(a.add(RailPlan.point(net.minecraft.world.phys.Vec3.atLowerCornerOf(direction)).mul(i)))<1e-5&&normal.dot(up)>1-1e-6,"轨道高程或倾角变化，请分段选取");
             b=center;lastUp=normal;
@@ -161,11 +164,11 @@ public record RailExistingRoute(List<Edge> edges) {
         var start=a.add(axis.mul(.5));var end=b.sub(axis.mul(.5));
         return new Edge(from,to,start,end,axis,axis.mul(-1),up,lastUp,start.distance(end)/3,initial,level.getBlockState(to),initial.getBlockHolder().unwrapKey().orElseThrow().location().toString(),true);
     }
-    private static RailExistingRoute straightBetween(Level level,BlockPos start,BlockPos end){
+    private static RailExistingRoute straightBetween(RailTrackView level,BlockPos start,BlockPos end){
         var direction=step(start,end);int count=cells(start,end);require(count<=4000,"补网区间超过 4000 米");var result=new ArrayList<Edge>();
         for(int i=0;i<count;i+=96){
             var from=start.offset(direction.multiply(i));var to=start.offset(direction.multiply(Math.min(count,i+96)));
-            if(i>0)require(!(level.getBlockEntity(from) instanceof TrackBlockEntity node)||node.getConnections().isEmpty(),"请在曲线分支处拆分区间");
+            if(i>0)require(level.connections(from).isEmpty(),"请在曲线分支处拆分区间");
             result.add(straight(level,from,to));
         }
         return new RailExistingRoute(result);
@@ -177,26 +180,28 @@ public record RailExistingRoute(List<Edge> edges) {
         }
     }
     static RailExistingRoute between(Level level,BlockPos start,BlockPos end){
+        return between(new RailTrackView(level),start,end);
+    }
+    static RailExistingRoute between(RailTrackView level,BlockPos start,BlockPos end){
         require(!start.equals(end),"补网起终点必须不同");
-        if(ordinary(level,start)&&ordinary(level,end)&&(!(level.getBlockEntity(start) instanceof TrackBlockEntity s)||s.getConnections().isEmpty()
-            ||!(level.getBlockEntity(end) instanceof TrackBlockEntity e)||e.getConnections().isEmpty()))return straightBetween(level,start,end);
-        node(level,start);
+        if(ordinary(level,start)&&ordinary(level,end)&&(level.connections(start).isEmpty()
+            ||level.connections(end).isEmpty()))return straightBetween(level,start,end);
+        require(!level.connections(start).isEmpty(),"请先探测真实曲线轨道节点："+start.toShortString());
         record Walk(BlockPos at,Walk parent,Edge edge,int depth,double length){}
         var queue=new ArrayDeque<Walk>();queue.add(new Walk(start,null,null,0,0));
         RailExistingRoute selected=null;int explored=0;
         while(!queue.isEmpty()){
             var walk=queue.removeFirst();if(walk.depth()>=512)continue;
-            var be=node(level,walk.at());
-            for(var curve:be.getConnections().values()){
+            for(var curve:level.connections(walk.at()).values()){
                 var next=curve.bePositions.getSecond();
-                if(walk.parent()!=null&&walk.parent().at().equals(next)||!level.hasChunkAt(next))continue;
+                if(walk.parent()!=null&&walk.parent().at().equals(next)||!level.track(next))continue;
                 double length=walk.length()+curve.getLength()+1;if(length>4001)continue;
                 boolean loop=false;for(var parent=walk;parent!=null;parent=parent.parent())if(parent.at().equals(next)){loop=true;break;}
                 if(loop)continue;
                 require(++explored<=2048,"沿线分岔较多，请用「经此股道」分段选取");
-                var edge=Edge.read(level,curve);
+                var edge=Edge.read(level::getBlockState,curve);
                 if(walk.edge()!=null&&(walk.edge().exit().distance(edge.entry())>=.001||walk.edge().b().dot(edge.a())>=-.999))continue;
-                var reverse=node(level,next).getConnections().get(walk.at());
+                var reverse=level.connections(next).get(walk.at());
                 require(reverse!=null&&reverse.equalsSansMaterial(curve.secondary()),"轨道连接不完整："+next.toShortString());
                 var branch=new Walk(next,walk,edge,walk.depth()+1,length);
                 if(!next.equals(end)){queue.addLast(branch);continue;}

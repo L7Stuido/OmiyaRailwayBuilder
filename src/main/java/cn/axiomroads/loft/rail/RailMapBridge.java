@@ -22,10 +22,10 @@ public final class RailMapBridge {
             public void apply(CompoundTag settings,boolean survey){apply.accept(settings,survey);}
             public cn.axiomroads.loft.core.RailPath path(CompoundTag settings){return client.mapPath(settings);}
             public CompoundTag continueAt(CompoundTag draft,net.minecraft.core.BlockPos pos){return client.continueAt(draft,pos);}
-            public CompoundTag overhead(CompoundTag draft,net.minecraft.core.BlockPos from,net.minecraft.core.BlockPos to){return client.overheadDraft(draft,from,to);}
+            public CompoundTag overhead(CompoundTag draft,RailExistingRoute route){return client.overheadDraft(draft,route);}
             public void buildCivil(CompoundTag draft,String ids){client.buildSelected(draft,ids,true);}
-            public CompoundTag groupOverhead(CompoundTag draft,String ids){return client.groupOverhead(draft,ids);}
-            public CompoundTag endpointOverhead(CompoundTag draft,List<net.minecraft.core.BlockPos> ends){return client.endpointOverhead(draft,ends);}
+            public CompoundTag groupOverhead(CompoundTag draft,String ids,RailTrackView tracks){return client.groupOverhead(draft,ids,tracks);}
+            public CompoundTag endpointOverhead(CompoundTag draft,List<net.minecraft.core.BlockPos> ends,RailTrackView tracks){return client.endpointOverhead(draft,ends,tracks);}
             public RailMapAxis axis(CompoundTag tag){return client.mapAxis(tag);}
             public RailPlan civilDesign(CompoundTag tag){return client.civilDesign(tag);}
             public CompoundTag designOverheadDraft(CompoundTag draft,String ids){return client.designOverheadDraft(draft,ids);}

@@ -26,12 +26,14 @@ public final class RailMapService {
             if(Math.hypot(x-player.getX(),z-player.getZ())>4608+k.span())throw new IllegalArgumentException("地图取图范围超过玩家周围 4608m");
         }
         if(!jobs.containsKey(player.getUUID())&&jobs.size()>=4)throw new IllegalArgumentException("地图取图繁忙，请稍后刷新");
-        cancel(player.getUUID());
+        cancelTerrain(player.getUUID());
         if(!request.keys().isEmpty())jobs.put(player.getUUID(),new Work(player,request,reply));
     }
-    public static void cancel(UUID player){var job=jobs.remove(player);if(job!=null)job.close();}
-    public static void stop(){for(var job:jobs.values())job.close();jobs.clear();}
+    private static void cancelTerrain(UUID player){var job=jobs.remove(player);if(job!=null)job.close();}
+    public static void cancel(UUID player){cancelTerrain(player);RailTrackService.cancel(player);}
+    public static void stop(){RailTrackService.stop();for(var job:jobs.values())job.close();jobs.clear();}
     public static void tick() {
+        RailTrackService.tick();
         if(jobs.isEmpty())return;
         // Map exploration yields to authoritative railway work.
         if(RailTerrainQueue.busy()||RailConstructionQueue.busy())return;

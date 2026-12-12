@@ -109,7 +109,7 @@ public final class RailClient {
     CompoundTag overheadDraft(CompoundTag draft,BlockPos start,BlockPos end){
         return overheadDraft(draft,RailExistingRoute.between(Minecraft.getInstance().level,start,end));
     }
-    private CompoundTag overheadDraft(CompoundTag draft,RailExistingRoute route){
+    CompoundTag overheadDraft(CompoundTag draft,RailExistingRoute route){
         loadTemplates();
         require(savedPole!=null,"请先保存独立网架模板");
         var next=RailProject.slot(draft,0,true);
@@ -437,13 +437,11 @@ public final class RailClient {
         }
         return RailProjectBindings.resolve(draft.getCompound(RailProject.KEY),requests);
     }
-    CompoundTag endpointOverhead(CompoundTag draft,List<BlockPos> ends){
-        var level=Minecraft.getInstance().level;
+    CompoundTag endpointOverhead(CompoundTag draft,List<BlockPos> ends,RailTrackView tracks){
         var key=ends.stream().distinct().sorted().map(p->Long.toString(p.asLong(),36)).collect(java.util.stream.Collectors.joining("/"));
-        return surveyedGroup(draft,RailEndpointSurvey.routes(level,ends),"world/"+level.dimension().location()+"/"+key);
+        return surveyedGroup(draft,RailEndpointSurvey.routes(tracks,ends),"world/"+tracks.world().dimension().location()+"/"+key);
     }
-    CompoundTag groupOverhead(CompoundTag draft,String selection){
-        var level=Minecraft.getInstance().level;
+    CompoundTag groupOverhead(CompoundTag draft,String selection,RailTrackView tracks){
         var routes=new ArrayList<RailExistingRoute>();
         loadTemplates();
         for(var entry:selectedCivil(draft,selection).entrySet()){
@@ -451,21 +449,18 @@ public final class RailClient {
             var edges=new ArrayList<RailExistingRoute.Edge>();
             for(var curve:design.curves){
                 var from=curve.bePositions.getFirst();var to=curve.bePositions.getSecond();
-                require(level.hasChunkAt(from)&&level.hasChunkAt(to),"请靠近股道 "+(id+1)+" 并加载轨道区块");
-                var be=level.getBlockEntity(from);
-                require(be instanceof com.simibubi.create.content.trains.track.TrackBlockEntity,"请先铺股道 "+(id+1)+" 的轨道及轨基");
-                var nativeCurve=((com.simibubi.create.content.trains.track.TrackBlockEntity)be).getConnections().get(to);
+                require(tracks.track(from)&&tracks.track(to),"未探测到股道 "+(id+1)+"，请确认已铺轨、调大实轨半径并等待探测完成");
+                var nativeCurve=tracks.connections(from).get(to);
                 require(nativeCurve!=null,"股道 "+(id+1)+" 已改线，请按实轨右键选择");
-                edges.add(RailExistingRoute.Edge.read(level,nativeCurve));
+                edges.add(RailExistingRoute.Edge.read(tracks::getBlockState,nativeCurve));
             }
             routes.add(new RailExistingRoute(edges));
         }
-        prepareOverheadRoutes(routes);
+        prepareOverheadRoutes(routes,tracks);
         return surveyedGroup(draft,routes,selection);
     }
-    private static void prepareOverheadRoutes(List<RailExistingRoute> routes){
-        var level=Minecraft.getInstance().level;
-        RailExistingRoute.joinContinuations(routes,pos->level.hasChunkAt(pos)&&level.getBlockEntity(pos) instanceof com.simibubi.create.content.trains.track.TrackBlockEntity be&&be.getConnections().size()>2);
+    private static void prepareOverheadRoutes(List<RailExistingRoute> routes,RailTrackView tracks){
+        RailExistingRoute.joinContinuations(routes,pos->tracks.connections(pos).size()>2);
         var main=Collections.max(routes,Comparator.comparingDouble(r->r.edges().stream().mapToDouble(e->e.entry().distance(e.exit())).sum()));
         if(main!=routes.getFirst()){routes.remove(main);routes.addFirst(main);}
     }
@@ -477,7 +472,7 @@ public final class RailClient {
             routes.add(new RailExistingRoute(edges));
         }
         require(savedPole!=null,"请先保存网架模板");
-        prepareOverheadRoutes(routes);
+        prepareOverheadRoutes(routes,new RailTrackView(Minecraft.getInstance().level));
         return surveyedGroup(draft,routes,selection);
     }
     RailPlan previewOverhead(CompoundTag draft){

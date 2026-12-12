@@ -20,7 +20,7 @@ import org.joml.Matrix4f;
 import java.util.*;
 
 @EventBusSubscriber(modid=ConnectedLoftMod.ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
-public final class RailPoseModel extends BakedModelWrapper<BakedModel> {
+public class RailPoseModel extends BakedModelWrapper<BakedModel> {
     private static final ModelProperty<IQuadTransformer> TRANSFORM=new ModelProperty<>();
     private static final ModelProperty<Double> ANGLE=new ModelProperty<>();
     private RailPoseModel(BakedModel model){super(model);}
@@ -29,7 +29,22 @@ public final class RailPoseModel extends BakedModelWrapper<BakedModel> {
         var wrappers=new IdentityHashMap<BakedModel,RailPoseModel>();
         event.getModels().replaceAll((location,model)->location.id().getNamespace().equals("pantographsandwires")&&!location.variant().equals("inventory")
             &&net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(location.id()) instanceof RailPoseStore.Rotatable
-            ?wrappers.computeIfAbsent(model,RailPoseModel::new):model);
+            ?wrappers.computeIfAbsent(model,Dynamic::wrap):model);
+    }
+    // DragonLib's GUI tests the outer baked model before asking it for the preview mesh.
+    private static final class Dynamic extends RailPoseModel implements de.mrjulsen.mcdragonlib.client.model.IDynamicBakedModel {
+        private final de.mrjulsen.mcdragonlib.client.model.IDynamicBakedModel delegate;
+
+        private Dynamic(BakedModel model, de.mrjulsen.mcdragonlib.client.model.IDynamicBakedModel delegate) {
+            super(model);
+            this.delegate=delegate;
+        }
+        static RailPoseModel wrap(BakedModel model) {
+            return model instanceof de.mrjulsen.mcdragonlib.client.model.IDynamicBakedModel dynamic
+                ?new Dynamic(model,dynamic):new RailPoseModel(model);
+        }
+        @Override public BakedModel getOriginalModel(){return delegate.getOriginalModel();}
+        @Override public de.mrjulsen.mcdragonlib.client.model.mesh.DLModel getModel(){return delegate.getModel();}
     }
     @Override public ModelData getModelData(BlockAndTintGetter view,BlockPos pos,BlockState state,ModelData input){
         var data=super.getModelData(view,pos,state,input);

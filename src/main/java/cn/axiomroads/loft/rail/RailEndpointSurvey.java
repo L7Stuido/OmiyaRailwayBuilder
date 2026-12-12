@@ -2,13 +2,12 @@ package cn.axiomroads.loft.rail;
 
 import cn.axiomroads.loft.rail.RailExistingRoute.Edge;
 import com.simibubi.create.content.trains.track.ITrackBlock;
-import com.simibubi.create.content.trains.track.TrackBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import java.util.*;
 import static cn.axiomroads.loft.core.RailPath.require;
 
-/** Shortest-path union on loaded native track. No rail graph or world state is modified. */
+/** Shortest-path union on native track, including saved tracks outside render distance. */
 final class RailEndpointSurvey {
     record Link(Edge edge,double length) {}
     record Coverage(List<Edge> edges,List<Edge> spine) {}
@@ -18,33 +17,32 @@ final class RailEndpointSurvey {
             return edge.from().compareTo(edge.to())<0?new Segment(edge.from(),edge.to()):new Segment(edge.to(),edge.from());
         }
     }
-    private final Level level;
+    private final RailTrackView level;
     private final Map<BlockPos,List<Link>> adjacent=new HashMap<>();
-    private RailEndpointSurvey(Level level){this.level=level;}
+    private RailEndpointSurvey(RailTrackView level){this.level=level;}
 
     static List<RailExistingRoute> routes(Level level,Collection<BlockPos> endpoints){
+        return routes(new RailTrackView(level),endpoints);
+    }
+    static List<RailExistingRoute> routes(RailTrackView level,Collection<BlockPos> endpoints){
         var points=new TreeSet<>(endpoints);
         require(points.size()>=2,"请 Ctrl 选择至少两个实轨端点");
-        for(var pos:points)require(level.hasChunkAt(pos)&&level.getBlockState(pos).getBlock() instanceof ITrackBlock,
-            "补网端点已变化或区块未加载："+pos.toShortString());
+        for(var pos:points)require(level.track(pos),"尚未探测到补网端点："+pos.toShortString());
         var survey=new RailEndpointSurvey(level);
         return survey.chains(shortestUnion(points,p->survey.adjacent.computeIfAbsent(p,survey::read)));
     }
 
     private List<Link> read(BlockPos from){
         var result=new ArrayList<Link>();
-        if(level.getBlockEntity(from) instanceof TrackBlockEntity node){
-            for(var curve:node.getConnections().values()){
-                var to=curve.bePositions.getSecond();
-                if(!level.hasChunkAt(to)||!(level.getBlockEntity(to) instanceof TrackBlockEntity end))continue;
-                var reverse=end.getConnections().get(from);
-                if(reverse==null||!reverse.equalsSansMaterial(curve.secondary()))continue;
-                result.add(new Link(Edge.read(level,curve),(curve.primary?curve:reverse).getLength()+1));
-            }
+        for(var curve:level.connections(from).values()){
+            var to=curve.bePositions.getSecond();
+            var reverse=level.connections(to).get(from);
+            if(reverse==null||!reverse.equalsSansMaterial(curve.secondary()))continue;
+            result.add(new Link(Edge.read(level::getBlockState,curve),(curve.primary?curve:reverse).getLength()+1));
         }
         if(RailExistingRoute.ordinary(level,from)){
             var state=level.getBlockState(from);
-            var axes=((ITrackBlock)state.getBlock()).getTrackAxes(level,from,state);
+            var axes=((ITrackBlock)state.getBlock()).getTrackAxes(level.world(),from,state);
             if(axes.size()==1){
                 var axis=axes.getFirst();
                 var step=new BlockPos((int)Math.signum(axis.x),(int)Math.signum(axis.y),(int)Math.signum(axis.z));
@@ -160,7 +158,7 @@ final class RailEndpointSurvey {
             if(first.straight()){
                 int count=1;
                 while(i<chain.size()&&count<96&&chain.get(i).straight()&&
-                    !(level.getBlockEntity(last.to()) instanceof TrackBlockEntity be&&!be.getConnections().isEmpty())){
+                    level.connections(last.to()).isEmpty()){
                     last=chain.get(i++);count++;
                 }
             }

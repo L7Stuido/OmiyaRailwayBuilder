@@ -3,6 +3,6 @@
   "minVersion": "0.8.7",
   "package": "cn.axiomroads.loft.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["PWShapeMixin", "PWWirePoseMixin", "PWArmPoseMixin", "PWWirePickMixin", "ClipShapeMixin", "PoseUseMixin", "PoseChunkMixin", "PoseRayMixin", "PoseCollisionMixin", "PoseStateMixin"],
+  "mixins": ["PWShapeMixin", "PWWirePoseMixin", "PWArmPoseMixin", "PWArmPlacementMixin", "PWWirePickMixin", "ClipShapeMixin", "PoseUseMixin", "PoseChunkMixin", "PoseRayMixin", "PoseCollisionMixin", "PoseStateMixin"],
   "injectors": { "defaultRequire": 1 }
 }
