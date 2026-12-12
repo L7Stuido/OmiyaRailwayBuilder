@@ -65,10 +65,17 @@ final class RailPWFrame {
         }
         return rows;
     }
+    boolean canPoseEntireFrame(){
+        return !groups.isEmpty()&&canPose(members.keySet());
+    }
+    private boolean foot(RailRequest.Seed seed){
+        return seed.state().getBlock() instanceof IHorizontalExtensionConnectable
+            &&!members.containsKey(seed.pos().below())&&!hangingFeet.contains(seed.pos());
+    }
     boolean canPose(Set<BlockPos> rows){
         return groups.stream().filter(g->rows.contains(g.getFirst().pos())).allMatch(g->
             g.stream().allMatch(s->s.state().getBlock() instanceof AbstractRotatableBlock)
-            &&g.stream().anyMatch(s->s.state().getBlock() instanceof IHorizontalExtensionConnectable&&!members.containsKey(s.pos().below())));
+            &&g.stream().anyMatch(this::foot));
     }
     private void link(Map<BlockPos,List<BlockPos>> links,BlockPos a,BlockPos b){
         if(!members.containsKey(b))return;
@@ -79,8 +86,7 @@ final class RailPWFrame {
         Map<BlockPos,Part> parts=new HashMap<>();
         for(var group:groups){
             if(!group.stream().allMatch(included))continue;
-            var feet=group.stream().filter(s->s.state().getBlock() instanceof IHorizontalExtensionConnectable
-                &&!members.containsKey(s.pos().below())&&!hangingFeet.contains(s.pos())).sorted(Comparator.comparingInt(RailRequest.Seed::x).thenComparingInt(RailRequest.Seed::z)).toList();
+            var feet=group.stream().filter(this::foot).sorted(Comparator.comparingInt(RailRequest.Seed::x).thenComparingInt(RailRequest.Seed::z)).toList();
             if(feet.isEmpty()){
                 if(record)plan.issue(BlockPos.containing(RailPlan.vec(center.apply(group.getFirst()))),"整架精调需要一同复制 P&W 柱脚及相连的杆件");
                 continue;

@@ -1,6 +1,7 @@
 package cn.axiomroads.loft.rail;
 
 import cn.axiomroads.loft.core.RailAlignment;
+import cn.axiomroads.loft.core.RailCurveSpan;
 import cn.axiomroads.loft.core.RailPath;
 import cn.axiomroads.loft.core.RailPath.V;
 import net.minecraft.nbt.*;
@@ -48,8 +49,6 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
     }
 
     static void translate(CompoundTag route,V delta){
-        var anchors=RailAnchors.load(route.getCompound("RailAnchors"));
-        require(!anchors.any(),"连接股道随父线定位，请移动父线");
         var spec=RailMapDocument.decode(route).alignment();
         double x=spec.shiftX()+delta.x(),z=spec.shiftZ()+delta.z();
         int dx=(int)Math.round(x),dz=(int)Math.round(z);
@@ -63,7 +62,6 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
     /** Mutates a detached lane. Insert selected intermediate nodes in path order before translating. */
     static List<Integer> move(CompoundTag route,List<RailMapPoint> selection,V delta,RailPath path){
         var points=route.getList("PathPoints",Tag.TAG_COMPOUND);
-        var anchors=RailAnchors.load(route.getCompound("RailAnchors"));
         var spec=RailMapDocument.decode(route).alignment();
         var inserted=selection.stream().filter(p->p.control<0).sorted(Comparator.comparingDouble(RailMapPoint::station)).toList();
         require(points.size()+inserted.size()<=16,"加入所选中间节点后超出每股 16 个控制点");
@@ -71,10 +69,11 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
         require(spec.mode()!=2||selection.stream().allMatch(p->p.control==0),"圆弧拼接线路请在平面页调整段长和转角");
         var indices=new LinkedHashMap<RailMapPoint,Integer>();
         for(var p:selection)if(p.control>=0){
-            require(!(p.control==0&&anchors.start()!=null||p.control==points.size()-1&&anchors.end()!=null),"连接端随父线定位，请选择父线对应节点");
             indices.put(p,p.control);
         }
-        if(!inserted.isEmpty()){
+        int dx=(int)Math.round(delta.x()),dz=(int)Math.round(delta.z());
+        var remainder=new V(delta.x()-dx,0,delta.z()-dz);
+        if(!inserted.isEmpty()||remainder.length()>1e-9){
             var knots=path.controlStations();int added=0,mask=spec.straightMask();
             for(var p:inserted){
                 int pos=0;while(pos<knots.size()&&knots.get(pos)<p.station)pos++;
@@ -87,33 +86,41 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
                 mask=(mask&low)|((mask&~low)<<1)|((mask&(1<<(index-1)))<<1);
             }
             var edited=spec.mode()==3?spec:RailAlignment.Spec.nodes(0).shifted(spec.shiftX(),spec.shiftZ());
-            if(!spec.spans().isEmpty()){
-                var breaks=new TreeSet<>(knots);
-                inserted.forEach(p->breaks.add(p.station));
-                var stops=List.copyOf(breaks);
-                var spans=new HashMap<Integer,cn.axiomroads.loft.core.RailCurveSpan>();
-                int source=0;
-                for(int i=0;i+1<stops.size();i++){
-                    double from=stops.get(i),to=stops.get(i+1);
-                    while(source+1<knots.size()-1&&knots.get(source+1)<=from)source++;
-                    var shape=spec.spans().get(source);if(shape==null)continue;
-                    if(from==knots.get(source)&&to==knots.get(source+1)){spans.put(i,shape);continue;}
+            // Remember sub-block centres at inserted nodes and at spacing-snap targets.
+            var breaks=new TreeSet<>(knots);
+            inserted.forEach(p->breaks.add(p.station));
+            var stops=List.copyOf(breaks);
+            var spans=new HashMap<Integer,RailCurveSpan>();
+            var changed=new HashSet<>(indices.values());
+            int source=0;
+            for(int i=0;i+1<stops.size();i++){
+                double from=stops.get(i),to=stops.get(i+1);
+                while(source+1<knots.size()-1&&knots.get(source+1)<=from)source++;
+                var shape=spec.spans().get(source);
+                boolean split=from!=knots.get(source)||to!=knots.get(source+1);
+                boolean fractional=remainder.length()>1e-9&&(changed.contains(i)||changed.contains(i+1));
+                if(split||fractional&&shape==null){
                     var shift=new V(spec.shiftX(),0,spec.shiftZ());
                     V first=penCenter(points.getCompound(i)).add(shift),last=penCenter(points.getCompound(i+1)).add(shift);
                     if(route.contains(RailLaneLevel.Y)){
                         first=new V(first.x(),path.at(from).y(),first.z());last=new V(last.x(),path.at(to).y(),last.z());
                     }
-                    spans.put(i,cn.axiomroads.loft.core.RailCurveSpan.capture(path,from,to,first,last));
+                    shape=RailCurveSpan.capture(path,from,to,first,last);
                 }
-                edited=edited.withSpans(spans);
+                if(fractional){
+                    var start=shape.startOffset();var end=shape.endOffset();
+                    shape=new RailCurveSpan(changed.contains(i)?start.add(remainder):start,
+                        changed.contains(i+1)?end.add(remainder):end,shape.length(),shape.knots());
+                }
+                if(shape!=null)spans.put(i,shape);
             }
-            var alignment=RailAlignmentIO.save(edited);
+            var alignment=RailAlignmentIO.save(edited.withSpans(spans));
             alignment.putInt("StraightMask",mask);
             route.put("RailAlignment",alignment);
         }
         for(int i:indices.values()){
             var tag=points.getCompound(i);
-            tag.putInt("X",tag.getInt("X")+(int)delta.x());tag.putInt("Z",tag.getInt("Z")+(int)delta.z());
+            tag.putInt("X",tag.getInt("X")+dx);tag.putInt("Z",tag.getInt("Z")+dz);
         }
         return selection.stream().map(indices::get).toList();
     }

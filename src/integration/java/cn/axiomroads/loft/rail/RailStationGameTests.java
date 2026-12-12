@@ -24,6 +24,65 @@ public class RailStationGameTests {
             return RailTemplate.load(net.minecraft.nbt.NbtIo.readCompressed(Objects.requireNonNull(stream),net.minecraft.nbt.NbtAccounter.unlimitedHeap()));
         }
     }
+    @GameTest(template="empty",timeoutTicks=480,batch="diagonalThree54")
+    public static void defaultDiagonalThreeTrackPortalHasContinuousBeam(GameTestHelper h)throws Exception{
+        var pole=portalFixture();var level=h.getLevel();var dim=level.dimension().location();
+        var document=new RailMapDocument(new CompoundTag());var tuning=document.bridge();
+        h.assertTrue(tuning.enabled()&&tuning.precise()&&tuning.forTemplate(pole)==tuning,"three-arm portal did not select rigid placement");
+        document.bridge(RailPlacement.Bridge.OFF);
+        h.assertTrue(!new RailMapDocument(document.encode(dim.toString())).bridge().enabled(),"explicit off lost after reopening");
+        var base=RailAlignmentGameTests.base(1);
+        h.assertTrue(!tuning.forTemplate(base).enabled()&&!tuning.forTemplate(new RailTemplate("CEE",List.of(
+            new RailRequest.Seed(0,6,0,RailTemplateGameTests.cee("catenary_holder"))),1,1,List.of())).enabled(),"civil or CEE template selected P&W tuning");
+        var origin=RailPlan.point(h.absolutePos(new BlockPos(22100,170,9900)).getCenter());
+        var tracks=new ArrayList<RailRequest>();
+        for(int i=0;i<3;i++){
+            var start=origin.add(new V(4*i,0,-3*i));
+            tracks.add(new RailRequest(List.of(start,start.add(new V(30,0,40))),base,null,16,0,false,false,0,0,false));
+        }
+        var track=RailBatch.compile(tracks);var player=RailTemplateGameTests.prepare(h,track,"ACL_Diagonal54");
+        var chunks=RailAlignmentGameTests.pin(h,track,new HashSet<>());
+        RailConstructionQueue.submitBatch(player,new RailPackets.Batch(540,dim,tracks),reply->h.runAfterDelay(30,()->{
+            h.assertTrue(reply.success(),reply.message());var ends=new ArrayList<BlockPos>();
+            for(var r:tracks){var p=new RailPlan(r);ends.add(p.curves.getFirst().bePositions.getFirst());ends.add(p.terminals.getFirst());}
+            var routes=RailEndpointSurvey.routes(level,ends);var first=routes.getFirst();
+            var group=new RailSpanGroup(routes.subList(1,3),false,0);
+            var request=new RailRequest(tracks.getFirst().controls(),base,pole,16,0,false,false,0,0,true)
+                .placement(new RailPlacement(first,tuning,RailPlacement.Side.TEMPLATE,group));
+            var preview=new RailPlan(request,null,level);preview.validatePlacement();RailAlignmentGameTests.pin(h,preview,chunks);
+            var signed=request.placement(new RailPlacement(first,tuning,RailPlacement.Side.TEMPLATE,group.signed(preview.spanSignature())));
+            RailConstructionQueue.submit(player,new RailPackets.Command(541,0,dim,signed),built->h.runAfterDelay(30,()->{
+                h.assertTrue(built.success(),built.message());var placed=RailServer.historyAction(player,1,dim).plan();
+                h.assertTrue(placed.tunedFrames==placed.spanStations.size()&&placed.tunedFrames>=3,"portal split into separate transforms");
+                h.assertTrue(placed.sectionTracks.equals(preview.sectionTracks)&&placed.sectionTracks.stream().allMatch(n->n==3),
+                    "three-track coverage: "+placed.sectionTracks+"; preview "+preview.sectionTracks);
+                // The fixture also has two short feeder brackets at Y=9 with intentional free ends.
+                // Only the upper row spans from the outer masts through the intermediate hanger.
+                int crossbarY=placed.blocks.entrySet().stream().filter(e->RailPWConfig.isBracket(e.getValue()))
+                    .mapToInt(e->e.getKey().getY()).max().orElseThrow();
+                int hangerFaces=0;
+                for(var e:placed.blocks.entrySet())if(e.getKey().getY()==crossbarY&&RailPWConfig.isBracket(e.getValue())){
+                    var at=e.getKey();var state=level.getBlockState(at);
+                    var pose=RailPoseStore.get(level,at);
+                    h.assertTrue(state.equals(e.getValue())&&pose!=null&&Math.abs(pose.radians())>.1,"diagonal bracket lost its pose");
+                    var axis=state.getValue(de.mrjulsen.paw.block.abstractions.AbstractRotatableBlock.FACING);
+                    for(var side:List.of(axis,axis.getOpposite())){
+                        var next=at.relative(side);var other=level.getBlockState(next);
+                        h.assertTrue(RailPWConfig.isBracket(other)||RailPWConfig.isPW(other)&&RailPW.isMast(other),"missing beam member at "+next);
+                        var adjacent=RailPoseStore.get(level,next);h.assertTrue(adjacent!=null,"unposed adjacent member");
+                        var half=net.minecraft.world.phys.Vec3.atLowerCornerOf(side.getNormal()).scale(.5);
+                        var center=new net.minecraft.world.phys.Vec3(.5,.5,.5);
+                        var a=pose.point(center.add(half)).add(net.minecraft.world.phys.Vec3.atLowerCornerOf(at));
+                        var b=adjacent.point(center.subtract(half)).add(net.minecraft.world.phys.Vec3.atLowerCornerOf(next));
+                        h.assertTrue(a.distanceTo(b)<1e-6,"gap at beam joint "+next);
+                        if(RailPW.isMast(other))hangerFaces++;
+                    }
+                }
+                h.assertTrue(hangerFaces==4*placed.tunedFrames,"expected both faces of every intermediate hanger");
+                RailPW.check(level,placed);routes.forEach(r->r.verify(level));RailAlignmentGameTests.unpin(h,chunks);h.succeed();
+            }));
+        }));
+    }
     @GameTest(template="empty",timeoutTicks=420,batch="twoArmStation52")
     public static void twoArmPortalAddsHangersAndReversesFrame(GameTestHelper h)throws Exception{
         var original=portalFixture();

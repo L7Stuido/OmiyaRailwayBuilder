@@ -10,6 +10,65 @@ import static cn.axiomroads.loft.rail.RailAlignmentGameTests.*;
 @GameTestHolder("axiom_connected_loft")
 @PrefixGameTestTemplate(false)
 public class RailProjectGameTests {
+    @GameTest(template="empty",timeoutTicks=320,batch="dragCrossovers54")
+    public static void movingEitherSidePreservesBothNativeTurnouts(GameTestHelper h){
+        var origin=RailPlan.point(h.absolutePos(new net.minecraft.core.BlockPos(23200,158,8200)).getCenter());
+        var draft=new net.minecraft.nbt.CompoundTag();
+        RailProject.points(draft,origin,origin.add(new V(0,0,160)));
+        draft.put("RailAlignment",RailAlignmentIO.save(cn.axiomroads.loft.core.RailAlignment.Spec.nodes(0)));
+        draft.putBoolean("RailTrackAxis",true);
+        var left=dragDesign(draft);
+        var second=RailProject.slot(draft,0,true);
+        RailProject.points(second,origin.add(new V(6,0,0)),origin.add(new V(6,0,160)));
+        second.put("RailAlignment",draft.getCompound("RailAlignment").copy());
+        var right=dragDesign(second);
+        var a=left.plannedJunctions().get(left.curves.getFirst().bePositions.getSecond()).facing(new V(0,0,1));
+        var b=right.plannedJunctions().get(right.curves.get(2).bePositions.getSecond()).facing(new V(0,0,-1));
+        var cross=RailProject.slot(second,0,true);RailProject.points(cross,a.center(),b.center());
+        cross.put("RailAlignment",draft.getCompound("RailAlignment").copy());
+        cross.put("RailAnchors",new RailAnchors(a,b).save());RailProject.linkBranch(cross,0);RailProject.linkEnd(cross,1);
+        var fixed=cross.copy();fixed.getCompound(RailProject.KEY).getCompound("Parents").remove("2");
+        boolean refused=false;
+        try{dragLane(fixed,2,new V(1,0,0));}catch(IllegalArgumentException expected){refused=expected.getMessage().contains("实轨");}
+        h.assertTrue(refused,"drag moved an external track endpoint");
+        var moved=dragLane(cross,2,new V(.25,0,3));
+        var anchors=RailAnchors.load(moved.getCompound("RailAnchors"));
+        h.assertTrue(anchors.start().pos().equals(a.pos().south(3))&&anchors.end().pos().equals(b.pos().south(3)),"cross drag did not move both parents");
+        h.assertTrue(anchors.start().center().distance(a.center().add(new V(.25,0,3)))<1e-5&&
+            anchors.end().center().distance(b.center().add(new V(.25,0,3)))<1e-5,"spacing snap lost its fractional offset");
+        var lanes=RailProject.routes(moved);
+        for(int i=0;i<2;i++){
+            var points=RailMapDocument.decode(lanes.get(i)).points();
+            h.assertTrue(points.size()==3&&points.getFirst().z()==origin.z()&&points.getLast().z()==origin.z()+160,"stationary parent ends moved");
+        }
+        var finalDraft=dragLane(moved,0,new V(-1,0,0));
+        var finalAnchors=RailAnchors.load(finalDraft.getCompound("RailAnchors"));
+        h.assertTrue(finalAnchors.start().pos().equals(anchors.start().pos().west())&&finalAnchors.end().pos().equals(anchors.end().pos()),"parent drag moved wrong endpoint");
+        var document=new RailMapDocument(moved);document.switchRoute(finalDraft);document.undo();
+        h.assertTrue(document.encode("minecraft:overworld").getCompound("RailAnchors").equals(moved.getCompound("RailAnchors")),"drag undo lost anchors");
+        document.redo();var restored=document.encode("minecraft:overworld");
+        h.assertTrue(restored.getCompound(RailProject.KEY).equals(finalDraft.getCompound(RailProject.KEY))&&
+            restored.getCompound("RailAnchors").equals(finalDraft.getCompound("RailAnchors")),"redo lost joined routes");
+        var requests=RailProject.routes(finalDraft).values().stream().map(r->dragDesign(r).designRequest()).toList();
+        var plan=RailBatch.compile(requests);var player=RailTemplateGameTests.prepare(h,plan,"ACL_Drag54");
+        var chunks=pin(h,plan,new HashSet<>());var level=h.getLevel();
+        RailConstructionQueue.submitBatch(player,new RailPackets.Batch(542,level.dimension().location(),requests),reply->h.runAfterDelay(30,()->{
+            h.assertTrue(reply.success(),reply.message());
+            for(var anchor:List.of(finalAnchors.start(),finalAnchors.end()))
+                h.assertTrue(level.getBlockEntity(anchor.pos()) instanceof TrackBlockEntity be&&be.getConnections().size()==3,"shifted turnout lacks three native edges");
+            graph(h,plan.curves,1);unpin(h,chunks);h.succeed();
+        }));
+    }
+    private static RailPlan dragDesign(net.minecraft.nbt.CompoundTag route){
+        var state=RailMapDocument.decode(route);
+        return new RailPlan(new RailRequest(state.points(),base(1),null,16,0,false,false,0,0,false)
+            .aligned(state.alignment()).anchored(RailAnchors.load(route.getCompound("RailAnchors"))));
+    }
+    private static net.minecraft.nbt.CompoundTag dragLane(net.minecraft.nbt.CompoundTag before,int lane,V delta){
+        var handles=new TreeMap<Integer,List<RailMapPoint>>();
+        RailProject.routes(before).forEach((id,r)->handles.put(id,RailMapPoint.handles(id,r,dragDesign(r).path,RailMapAxis.of(base(1)))));
+        return new RailMapDrag(before,handles,handles.get(lane),RailProjectGameTests::dragDesign).apply(delta,id->{},r->dragDesign(r).path).draft();
+    }
     @GameTest(template="empty",timeoutTicks=100)
     public static void nativeCrossoverRadius(GameTestHelper h){
         var origin=new V(245.5,90.5,-2351.5);var tangent=new V(0,0,1);

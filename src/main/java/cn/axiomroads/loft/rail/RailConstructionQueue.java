@@ -50,9 +50,11 @@ public final class RailConstructionQueue {
             Set<BlockPos> positions=new LinkedHashSet<>();
             if(command.action()==0) {
                 history=null;
-                readDeck=surveyed==null&&command.request().separatePoles()&&(command.request().placement().bridge().enabled()&&command.request().placement().bridge().precise()||!command.request().placement().group().equals(RailSpanGroup.EMPTY));
                 for(var p:command.request().controls())require(p.finite()&&player.position().distanceToSqr(RailPlan.vec(p))<=4608.0*4608,"控制点超过施工距离 4608 格");
-                plan=surveyed==null?new RailPlan(command.request()):surveyed;if(!readDeck)plan.validatePlacement();positions.addAll(plan.blocks.keySet());positions.addAll(plan.fakeTracks);positions.addAll(plan.strutFootprint);
+                plan=surveyed==null?new RailPlan(command.request()):surveyed;
+                var placement=plan.placement();
+                readDeck=surveyed==null&&command.request().separatePoles()&&(placement.bridge().enabled()&&placement.bridge().precise()||!placement.group().equals(RailSpanGroup.EMPTY));
+                if(!readDeck)plan.validatePlacement();positions.addAll(plan.blocks.keySet());positions.addAll(plan.fakeTracks);positions.addAll(plan.strutFootprint);
                 for(var p:RailBlockConnections.candidates(plan))if(!level.isOutsideBuildHeight(p)&&level.getWorldBorder().isWithinBounds(p))positions.add(p);
             } else {require(command.action()==1||command.action()==2,"未知操作");history=RailServer.historyAction(player,command.action(),command.dimension());plan=history.plan();positions.addAll(history.before().keySet());}
             if(plan.anchors().seam()!=null)for(var port:plan.anchors().seam().ports())positions.add(port.pos());

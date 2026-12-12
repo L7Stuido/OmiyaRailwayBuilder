@@ -146,8 +146,12 @@ public final class RailPlan {
     public RailPlan(RailRequest r,RailTerrain.Selection terrain) {
         this(r,terrain,null);
     }
-    RailPlan(RailRequest r,RailTerrain.Selection terrain,net.minecraft.world.level.Level world){
-        deckWorld=world;this.terrain=terrain;request=r;
+    RailPlan(RailRequest input,RailTerrain.Selection terrain,net.minecraft.world.level.Level world){
+        deckWorld=world;this.terrain=terrain;request=input;
+        var place=input.placement();
+        var tuning=place.bridge().forTemplate(terrain==null?wireTemplate():terrain.config().bridge());
+        var r=tuning==place.bridge()?input:input.placement(new RailPlacement(place.route(),tuning,place.side(),place.group()));
+        placement=r.placement();
         Map<String,RailRequest.Seed> rails=new LinkedHashMap<>();
         for(var seed:r.seeds()) {
             RailStructures.validateSeed(seed);
@@ -177,7 +181,7 @@ public final class RailPlan {
             for(var pos:overlappingTracks)issue(pos,"两条轨道节点重叠，请增大线间距");
         }
         poleCount=structures.build();
-        if(r.placement().bridge().enabled()&&tunedFrames==0)issue(BlockPos.containing(vec(path.at(0))),r.placement().bridge().precise()
+        if(r.placement().bridge().enabled()&&tunedFrames==0&&(terrain==null||terrain.segments().stream().anyMatch(s->s.kind()==RailTerrain.Kind.BRIDGE)))issue(BlockPos.containing(vec(path.at(0))),r.placement().bridge().precise()
             ?"整架精调需要带有 P&W 柱脚及相连杆件的模板":"桥缘微调需要带有可承载桥面和固定柱脚的 P&W 横梁模板");
         terminalWires.removeIf(w->{
             boolean missing=terminalPosition(w.from(),w.fromId())==null||terminalPosition(w.to(),w.toId())==null;
@@ -314,7 +318,8 @@ public final class RailPlan {
         conflicts.putIfAbsent(pos,new Conflict(pos,state,state,reason));
     }
     public boolean clearsTarget(BlockPos pos) { return blocks.containsKey(pos); }
-    RailPlacement placement(){return request.placement();}
+    private final RailPlacement placement;
+    RailPlacement placement(){return placement;}
     RailAnchors anchors(){return request.anchors();}
     Map<BlockPos,RailAnchors.Anchor> plannedJunctions(){
         if(!request.base().singleTrack()||routeCount!=1)return Map.of();

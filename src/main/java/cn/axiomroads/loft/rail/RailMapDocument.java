@@ -42,7 +42,7 @@ public final class RailMapDocument {
         result.undo.addAll(undo);result.redo.addAll(redo);
         return result;
     }
-    public RailPlacement.Bridge bridge(){return RailPlacement.load(settings.getCompound("RailBridgeFine")).bridge();}
+    public RailPlacement.Bridge bridge(){return RailPlacement.editorSettings(settings.getCompound("RailBridgeFine")).bridge();}
     public RailPlacement.Side side(){return RailPlacement.load(settings.getCompound("RailBridgeFine")).side();}
     public void side(RailPlacement.Side value){placement(new RailPlacement(RailExistingRoute.EMPTY,bridge(),value));}
     public void bridge(RailPlacement.Bridge value){placement(new RailPlacement(RailExistingRoute.EMPTY,value,side()));}

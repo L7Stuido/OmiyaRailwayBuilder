@@ -2,6 +2,7 @@ package cn.axiomroads.loft.rail;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
+import cn.axiomroads.loft.core.RailPath.V;
 import java.util.*;
 import java.util.function.*;
 import static cn.axiomroads.loft.core.RailPath.require;
@@ -51,6 +52,10 @@ final class RailProjectBindings {
         return update(before,after,Set.of(RailProject.active(after)),design,highlight);
     }
     static CompoundTag update(CompoundTag before,CompoundTag after,Set<Integer> roots,Function<CompoundTag,RailPlan> design,IntConsumer highlight){
+        return update(before,after,roots,design,highlight,Map.of());
+    }
+    static CompoundTag update(CompoundTag before,CompoundTag after,Set<Integer> roots,Function<CompoundTag,RailPlan> design,IntConsumer highlight,
+                              Map<Integer,Map<BlockPos,V>> movedJoints){
         var project=after.getCompound(RailProject.KEY);
         var old=RailProject.routes(before);var routes=RailProject.routes(after);
         var starts=project.getCompound("Parents");var ends=project.getCompound("EndParents");
@@ -104,7 +109,15 @@ final class RailProjectBindings {
                         var fractions=project.getCompound(field);
                         RailAnchors.Anchor replacement;
                         double fraction;
-                        if(sameCenter){
+                        var target=movedJoints.getOrDefault(parent,Map.of()).get(anchor.pos());
+                        if(target!=null){
+                            replacement=candidates.values().stream().filter(n->!anchor.junction()||n.junction())
+                                .min(Comparator.comparingDouble(n->n.center().distance(target))).orElse(null);
+                            require(replacement!=null&&replacement.center().distance(target)<1,
+                                "拖动后的接点无法对齐，请调整相邻控制点或锁角直段");
+                            replacement=replacement.facing(anchor.tangent());
+                            fraction=updated.nodeStations.get(replacement.pos())/updated.path.length();
+                        }else if(sameCenter){
                             replacement=unchanged.facing(anchor.tangent());
                             fraction=updated.nodeStations.get(replacement.pos())/updated.path.length();
                         }else{

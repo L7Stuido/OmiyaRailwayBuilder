@@ -59,6 +59,7 @@ public final class RailMapScreen extends Screen {
     private V copyOrigin;
     private double pointerX,pointerY;
     private List<RailMapPoint> moving=List.of();
+    private RailMapDrag drag;
     private boolean leftAltHeld;
     private final Map<Integer,NavigableMap<Double,RailAnchors.Anchor>> anchorCache=new HashMap<>();
     private int anchorRevision=-1,angleStep,dragFrame=-1;
@@ -773,10 +774,6 @@ public final class RailMapScreen extends Screen {
     private double dragX,dragY;
     private LaneSnap snapGuide;
     private record LaneSnap(V delta,V foot,V target,double error){}
-    private boolean wholeLane(int id,List<RailMapPoint> points){
-        var lane=handles.get(id);
-        return lane!=null&&!lane.isEmpty()&&points.size()==lane.size()&&points.containsAll(lane);
-    }
     private String selectedIds(){
         var routes=RailProject.routes(settings());var ids=new ArrayList<String>();
         var project=settings().getCompound(RailProject.KEY);
@@ -930,14 +927,7 @@ public final class RailMapScreen extends Screen {
             g.renderOutline((int)(from.x()+dx)-6,(int)(from.z()+dy)-6,13,13,0xffffcf74);
         }
         var delta=dragDelta(dragX,dragY);
-        if(!moving.isEmpty()&&grabbed!=null&&wholeLane(grabbed.lane(),moving)){
-            var original=grabbed.lane()==doc.activeId()?polyline:inactiveLines.get(grabbed.lane());
-            if(original!=null)for(int i=1;i<original.size();i++){
-                var a=original.get(i-1).add(delta);var b=original.get(i).add(delta);
-                var start=screen(a.x(),a.z());var end=screen(b.x(),b.z());
-                line(g,start.x(),start.z(),end.x(),end.z(),0xffffc35e,2);
-            }
-        }
+        if(!moving.isEmpty())drawDrag(g,delta);
         if(!moving.isEmpty()&&snapGuide!=null){
             var a=screen(snapGuide.foot().x(),snapGuide.foot().z());var b=screen(snapGuide.target().x(),snapGuide.target().z());
             line(g,a.x(),a.z(),b.x(),b.z(),0xff66e0e4,2);
@@ -947,7 +937,7 @@ public final class RailMapScreen extends Screen {
             var p=screen(pos.getX()+.5,pos.getZ()+.5);
             g.renderOutline((int)p.x()-8,(int)p.z()-8,17,17,0xffffbb58);
         }
-        for(var point:moving.isEmpty()?selection:moving){
+        for(var point:moving.isEmpty()?selection:drag.points()){
             var at=point.position();var origin=screen(at.x(),at.z());
             var dest=screen(at.x()+delta.x(),at.z()+delta.z());
             if(!moving.isEmpty())line(g,origin.x(),origin.z(),dest.x(),dest.z(),0xffffc35e,1);
@@ -1123,7 +1113,7 @@ public final class RailMapScreen extends Screen {
         boolean constrained=leftAltHeld||com.mojang.blaze3d.platform.InputConstants.isKeyDown(minecraft.getWindow().getWindow(),GLFW.GLFW_KEY_LEFT_ALT);
         var raw=new V((x-rightX)/view.scale(),0,(y-rightY)/view.scale());
         snapGuide=null;
-        if(snapLanes&&!constrained&&grabbed!=null&&wholeLane(grabbed.lane(),moving)){
+        if(snapLanes&&!constrained&&grabbed!=null&&drag.whole(grabbed.lane())){
             var line=grabbed.lane()==doc.activeId()?polyline:inactiveLines.get(grabbed.lane());
             if(line!=null&&line.size()>=2){
                 var anchor=grabbed.position();var target=anchor.add(raw);
@@ -1192,33 +1182,43 @@ public final class RailMapScreen extends Screen {
         keepView(next);message="已粘贴 "+copiedSections.size()+" 股 · Ctrl+Z 撤销";
     }
     @Override public void mouseMoved(double x,double y){pointerX=x;pointerY=y;super.mouseMoved(x,y);}
+    private void drawDrag(GuiGraphics g,V delta){
+        for(var lane:drag.points().stream().map(RailMapPoint::lane).distinct().toList()){
+            var original=lane==doc.activeId()?polyline:inactiveLines.get(lane);
+            if(original==null||original.size()<2)continue;
+            // Show the displaced joint and the adjacent stretch while keeping fixed controls visible.
+            var weights=new TreeMap<Double,Double>();
+            for(var p:handles.get(lane))if(p.control()>=0&&Double.isFinite(p.station()))weights.put(p.station(),0d);
+            for(var p:drag.points())if(p.lane()==lane&&Double.isFinite(p.station()))weights.put(p.station(),1d);
+            var length=handles.get(lane).stream().mapToDouble(RailMapPoint::station).filter(Double::isFinite).max().orElse(0);
+            V last=null;double previousWeight=0;
+            for(int i=0;i<original.size();i++){
+                double s=length*i/(original.size()-1);
+                var a=weights.floorEntry(s);var b=weights.ceilingEntry(s);
+                double w=drag.whole(lane)?1:a==null||b==null?0:a.getKey().equals(b.getKey())?a.getValue():
+                    a.getValue()+(b.getValue()-a.getValue())*(s-a.getKey())/(b.getKey()-a.getKey());
+                var p=original.get(i).add(delta.mul(w));
+                if(last!=null&&(w!=0||previousWeight!=0)){
+                    var start=screen(last.x(),last.z());var end=screen(p.x(),p.z());
+                    line(g,start.x(),start.z(),end.x(),end.z(),0xffffc35e,2);
+                }
+                last=p;previousWeight=w;
+            }
+        }
+    }
     private void finishMove(V delta){
         if(delta.x()==0&&delta.z()==0)return;
-        var before=settings();var next=before.copy();
-        var routes=RailProject.routes(next);
-        var lanes=new LinkedHashMap<Integer,List<RailMapPoint>>();
-        for(var p:moving)lanes.computeIfAbsent(p.lane(),id->new ArrayList<>()).add(p);
-        var indices=new LinkedHashMap<Integer,List<Integer>>();
-        var whole=new HashSet<Integer>();
-        for(var entry:lanes.entrySet()){
-            int id=entry.getKey();var route=routes.get(id);var group=entry.getValue();
-            invalidLane=id;
-            if(wholeLane(id,group)){
-                RailMapPoint.translate(route,delta);whole.add(id);indices.put(id,List.of());continue;
-            }
-            var oldPath=group.stream().anyMatch(p->p.control()<0)?host.path(route):null;
-            indices.put(id,RailMapPoint.move(route,group,delta,oldPath));
-        }
-        RailProjectBindings.update(before,next,lanes.keySet(),host::civilDesign,id->invalidLane=id);
-        for(int id:lanes.keySet()){
+        var result=drag.apply(delta,id->invalidLane=id,host::path);
+        var routes=RailProject.routes(result.draft());
+        for(int id:moving.stream().map(RailMapPoint::lane).distinct().toList()){
             invalidLane=id;
             if(RailMapDocument.decode(routes.get(id)).points().size()>=2)host.path(routes.get(id)).trackStations();
         }
-        doc.switchRoute(next);invalidLane=-1;extendFrom=null;
+        doc.switchRoute(result.draft());invalidLane=-1;extendFrom=null;
         updateGeometry(true);
         selection.clear();
-        for(var entry:indices.entrySet())for(var point:handles.get(entry.getKey()))
-            if(whole.contains(entry.getKey())||entry.getValue().contains(point.control()))selection.add(point);
+        for(var entry:handles.entrySet())for(var point:entry.getValue())
+            if(drag.whole(entry.getKey())||result.selectedControls().getOrDefault(entry.getKey(),Set.of()).contains(point.control()))selection.add(point);
         message="已移动 "+moving.size()+" 个节点";
     }
     private int laneToolsY(){return dialOpen?219:134;}
@@ -1425,6 +1425,8 @@ public final class RailMapScreen extends Screen {
             var pick=pointAt(x,y);
             if(pick!=null){
                 if(!selection.contains(pick)){selection.clear();selection.add(pick);}
+                try{drag=new RailMapDrag(settings(),handles,selection,host::civilDesign);}
+                catch(IllegalArgumentException ex){message=ex.getMessage();return true;}
                 moving=List.copyOf(selection);grabbed=pick;rightX=dragX=x;rightY=dragY=y;extendFrom=null;
                 message="拖动所选节点 · 左 Alt 沿基准轴移动 · Esc 取消";return true;
             }
