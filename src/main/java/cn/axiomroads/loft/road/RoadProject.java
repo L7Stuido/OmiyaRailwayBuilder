@@ -1,0 +1,110 @@
+package cn.axiomroads.loft.road;
+
+import cn.axiomroads.loft.core.RailPath.V;
+import java.util.*;
+
+/** World coordinates are road top elevations, never block origins. */
+public final class RoadProject {
+    public enum Flow { BOTH, FORWARD, REVERSE }
+    public enum Join { AUTO, CROSS, MERGE, EXIT, OVERPASS, OPEN, CONTINUE }
+    public enum Turn { SHARED, RESERVED, WIDEN, ISLAND }
+    public record Stripe(double offset, List<Integer> pattern) {
+        public Stripe { pattern = List.copyOf(pattern); }
+        int at(double s) { return pattern.get(Math.floorMod(Math.round(s),pattern.size())); }
+    }
+    public record Profile(int width, int left, int right, boolean concrete, List<Stripe> stripes) {
+        public Profile {
+            if (width < 2 || left < 0 || right < 0) throw new IllegalArgumentException("请检查道路断面宽度");
+            stripes = List.copyOf(stripes);
+        }
+        public static Profile standard(int width,int walk,boolean concrete) {
+            double side=(width-1)*.5;
+            var markings=new ArrayList<Stripe>();
+            for(double offset:new double[]{-side,side}) markings.add(new Stripe(offset,List.of(125)));
+            if(width>=5) markings.add(new Stripe(0,List.of(113)));
+            return new Profile(width,walk,walk,concrete,markings);
+        }
+        public double half(){return width*.5;}
+        public int verge(int side){return side<0?left:right;}
+    }
+    public record Route(int id, List<V> points, Profile profile, Flow flow, boolean curve, boolean highway,
+                        boolean existing, int template) {
+        public Route { points=List.copyOf(points); }
+        public Route points(List<V> values){return new Route(id,values,profile,flow,curve,highway,existing,template);}
+        public Route profile(Profile value,int slot){return new Route(id,points,value,flow,curve,highway,existing,slot);}
+        public Route options(Flow direction,boolean smooth,boolean express){
+            return new Route(id,points,profile,direction,smooth,express,existing,template);
+        }
+        int travel(){return flow==Flow.REVERSE?-1:1;}
+    }
+    public record Key(int first,int second,int index) {}
+    public record ArmKey(int road,int direction) {}
+    public record Settings(Join kind,double radius,int parallel,int taper,int lane,boolean crossing,
+                           Map<ArmKey,Turn> turns) {
+        public Settings { turns=Map.copyOf(turns); }
+        public static Settings defaults(){return new Settings(Join.AUTO,4,24,20,4,true,Map.of());}
+        public Turn turn(ArmKey key){return turns.getOrDefault(key,Turn.SHARED);}
+    }
+    public record Design(List<Route> roads,Map<Key,Settings> options,boolean leftHand,boolean halves,double clearance) {
+        public Design { roads=List.copyOf(roads); options=Map.copyOf(options); }
+        public static Design empty(){return new Design(List.of(),Map.of(),false,true,5);}
+        /** A branch on a segment follows that segment at its original fraction during a drag. */
+        public Design move(int index,int control,V position){
+            Route parent=roads.get(index);
+            if(parent.existing())return this;
+            V previous=parent.points.get(control);
+            List<Route> changed=new ArrayList<>(roads);
+            var updated=new ArrayList<>(parent.points);
+            updated.set(control,position);
+            Route moved=parent.points(updated);
+            changed.set(index,moved);
+            RoadAxis oldAxis=parent.points.size()<2?null:new RoadAxis(parent);
+            RoadAxis newAxis=oldAxis==null?null:new RoadAxis(moved);
+            for(int i=0;i<roads.size();i++){
+                Route other=roads.get(i);
+                if(i==index||other.existing||other.points.isEmpty())continue;
+                List<V> points=new ArrayList<>(other.points);
+                for(int end:new int[]{0,points.size()-1}){
+                    V p=other.points.get(end);
+                    if(p.distance(previous)<.001)points.set(end,position);
+                    else if(oldAxis!=null){
+                        var hit=oldAxis.nearest(p);
+                        if(hit.distance()>.02||Math.abs(hit.position().y()-p.y())>.1)continue;
+                        int segment=hit.control();
+                        if(control!=segment&&control!=segment+1)continue;
+                        double fraction=oldAxis.fraction(segment,hit.s());
+                        points.set(end,newAxis.onSpan(segment,fraction));
+                    }
+                }
+                changed.set(i,other.points(points));
+            }
+            return new Design(changed,options,leftHand,halves,clearance);
+        }
+    }
+    public record Node(Key key,V center,Join kind,List<ArmKey> arms,Settings settings) {}
+    public record Issue(V at,String reason) {}
+    public record Block(int x,int z,int top,int road,double along,double lateral,int material,int rotation,
+                        boolean walk, boolean modified) {
+        public int y(){return Math.floorDiv(top-1,2);}
+        public boolean half(){return (top&1)!=0;}
+        public Block mark(int code,int facing){
+            return new Block(x,z,top,road,along,lateral,code,facing,walk,modified);
+        }
+    }
+    public record Plan(List<Block> blocks,List<Node> nodes,List<Issue> issues) {}
+    static double cross(V a,V b){return a.x()*b.z()-a.z()*b.x();}
+    static V flat(V v){return new V(v.x(),0,v.z());}
+    static V side(V v){return new V(v.z(),0,-v.x());}
+    static V atY(V v,double y){return new V(v.x(),y,v.z());}
+    static double ease(double t){
+        t=Math.clamp(t,0,1);
+        return t*t*(3-2*t);
+    }
+    static int grid(double a){return (int)Math.floor(a);}
+    static long key(int x,int z){return ((long)x<<32) | (z&0xffffffffL);}
+    static V bezier(V a,V b,V c,V d,double t){
+        V middle=b.lerp(c,t);
+        return a.lerp(b,t).lerp(middle,t).lerp(middle.lerp(c.lerp(d,t),t),t);
+    }
+    private RoadProject(){}
+}

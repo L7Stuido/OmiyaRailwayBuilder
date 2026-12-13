@@ -17,5 +17,10 @@ public abstract class RailMapMenuMixin {
             ToolManager.setTool(PathTool.class);ToolManager.setToolSelected(true);
             ((RailMapAccess)ToolManager.getCurrentTool()).acl$openMap();
         }
+        if(ImGui.button("公路路网")) {
+            ToolManager.setTool(PathTool.class);
+            ToolManager.setToolSelected(true);
+            ((RailMapAccess)ToolManager.getCurrentTool()).acl$openRoads();
+        }
     }
 }

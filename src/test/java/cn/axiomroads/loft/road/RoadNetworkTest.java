@@ -1,0 +1,177 @@
+package cn.axiomroads.loft.road;
+
+import cn.axiomroads.loft.core.RailPath.V;
+import cn.axiomroads.loft.core.RoadConnections;
+import cn.axiomroads.loft.core.RoadPlan.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static cn.axiomroads.loft.road.RoadProject.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class RoadNetworkTest {
+    static V p(double x,double z){return new V(x+.5,64,z+.5);}
+    static Route route(int id,V... points){return new Route(id,List.of(points),Profile.standard(11,2,false),Flow.BOTH,false,false,false,0);}
+    static Plan build(Route... routes){return RoadPlanner.plan(new Design(List.of(routes),Map.of(),false,true,5));}
+    static Block at(Plan plan,int x,int z){
+        return plan.blocks().stream().filter(b->b.x()==x&&b.z()==z).findFirst().orElseThrow(()->new AssertionError("hole "+x+","+z));
+    }
+    static Route main(){return route(1,p(-80,0),p(80,0));}
+    @Test void crossAndWalk(){
+        var result=build(main(),route(2,p(0,-64),p(0,64)));
+        assertTrue(result.issues().isEmpty(),result.issues().toString());
+        assertEquals(Join.CROSS,result.nodes().getFirst().kind());
+        assertEquals(0,at(result,0,0).material());
+        assertTrue(at(result,6,32).walk());
+        assertFalse(at(result,6,0).walk());
+        for(int n=-60;n<=60;n++)for(int m=-5;m<=5;m++)assertFalse(at(result,n,m).walk());
+        assertTrue(result.blocks().stream().anyMatch(b->b.material()==105));
+        assertTrue(result.blocks().stream().anyMatch(b->b.material()==118));
+    }
+    @Test void tee(){
+        var result=build(main(),route(2,p(0,60),p(0,4)));
+        assertEquals(3,result.nodes().getFirst().arms().size());
+        assertTrue(at(result,0,-6).walk());
+        assertFalse(at(result,0,6).walk());
+    }
+    @Test void diagonal(){
+        for(int angle:new int[]{35,55,70,90}){
+            double r=Math.toRadians(angle);
+            var result=build(route(1,p(-72,-24),p(72,24)),route(2,p(-72*Math.cos(r),-72*Math.sin(r)),p(72*Math.cos(r),72*Math.sin(r))));
+            assertEquals(Join.CROSS,result.nodes().getFirst().kind());
+            assertFalse(at(result,0,0).walk());
+            assertTrue(result.issues().isEmpty(),result.issues().toString());
+        }
+    }
+    @Test void bridge(){
+        var result=build(main(),route(2,new V(.5,71,-60),new V(.5,71,60)));
+        assertEquals(Join.OVERPASS,result.nodes().getFirst().kind());
+        assertEquals(2,result.blocks().stream().filter(b->b.x()==0&&b.z()==0).count());
+    }
+    @Test void slopes(){
+        var result=build(route(1,new V(0,64.5,0),new V(0,67,50),new V(0,61,120)));
+        assertTrue(result.issues().isEmpty());
+        assertTrue(result.blocks().stream().anyMatch(Block::half));
+        for(int z=0;z<120;z++)assertEquals(at(result,0,z).top(),at(result,4,z).top());
+    }
+    @Test void mergeAndExit(){
+        for(int direction:new int[]{1,-1}){
+            var branch=new Route(2,direction==1?List.of(p(-60,24),p(0,6)):List.of(p(0,6),p(60,24)),
+                Profile.standard(5,0,false),Flow.FORWARD,false,false,false,0);
+            var result=build(main(),branch);
+            assertEquals(direction==1?Join.MERGE:Join.EXIT,result.nodes().getFirst().kind());
+            assertTrue(result.issues().isEmpty(),result.issues().toString());
+            assertTrue(result.blocks().stream().anyMatch(b->b.material()==120||b.material()==121));
+            assertFalse(at(result,direction*10,8).walk());
+            for(int x=-77;x<77;x++)for(int z=-5;z<=5;z++)assertFalse(at(result,x,z).walk());
+        }
+    }
+    @Test void gradeChangeBeforeMerge(){
+        var branch=new Route(2,List.of(new V(-59.5,62,24.5),p(0,6)),Profile.standard(5,0,false),Flow.FORWARD,false,false,false,0);
+        var result=build(main(),branch);
+        assertTrue(result.issues().isEmpty(),result.issues().toString());
+        assertEquals(128,at(result,80,0).top());
+        assertEquals(128,at(result,-80,0).top());
+    }
+    @Test void mergePreservesTemplateDashesAcrossTheRebuiltMainRoad(){
+        Stripe dashes=new Stripe(2,List.of(125,125,125,0,0));
+        var profile=new Profile(11,2,2,false,List.of(dashes));
+        Route branch=route(2,p(-60,24),p(0,6)).options(Flow.FORWARD,false,false)
+            .profile(Profile.standard(5,0,false),0);
+        var plan=build(main().profile(profile,0),branch);
+        assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        for(int x=-65;x<=65;x++){
+            assertEquals(dashes.at(x+80),at(plan,x,-2).material(),"main road at x="+x);
+        }
+    }
+    @Test void eachOuterRampTileMeetsTheNextTexture(){
+        for(int angle:new int[]{0,15,30,45,60,90,180,270}){
+            double radians=Math.toRadians(angle);
+            V along=new V(Math.cos(radians),0,Math.sin(radians));
+            for(int direction:new int[]{1,-1})for(int side:new int[]{1,-1}){
+                for(int width:new int[]{4,5,6})for(int offset:new int[]{20,24,28,34}){
+                    checkOuterEdge(along,direction,side,width,offset,64);
+                    checkOuterEdge(along,direction,side,width,offset,62);
+                }
+            }
+        }
+    }
+    private void checkOuterEdge(V axis,int direction,int side,int width,int offset,int y){
+        V origin=p(0,0);
+        V outward=side(axis).mul(-side);
+        V forward=axis.mul(direction);
+        Route main=route(1,origin.sub(axis.mul(80)),origin.add(axis.mul(80)));
+        V far=atY(origin.sub(forward.mul(60)).add(outward.mul(offset)),y);
+        V tip=origin.add(outward.mul(6));
+        var branch=new Route(2,direction==1?List.of(far,tip):List.of(tip,far),
+            Profile.standard(width,0,false),Flow.FORWARD,false,false,false,0);
+        var plan=RoadPlanner.plan(new Design(List.of(main,branch),Map.of(),side<0,true,5));
+        assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        assertEquals(direction==1?Join.MERGE:Join.EXIT,plan.nodes().getFirst().kind());
+        Map<Long,Block> cells=new HashMap<>();
+        Block current=null;
+        for(Block block:plan.blocks()){
+            cells.put(key(block.x(),block.z()),block);
+            V pos=new V(block.x(),0,block.z());
+            if(pos.dot(forward)>48&&pos.dot(forward)<62&&Math.abs(pos.dot(outward)-5)<1
+                    &&(block.material()==125||block.material()==106))current=block;
+        }
+        // Follow the actual white texture ports backwards from the main road,
+        // across the taper and the connector, then well into the normal branch.
+        Facing entry=null;
+        for(int step=0;step<200;step++){
+            assertNotNull(current,"gap in ramp pavement");
+            assertTrue(current.material()==125||current.material()==106,"missing edge "+current);
+            var tile=new Tile(Kind.WHITE,current.material()==106,Facing.values()[current.rotation()],current.half());
+            Set<Facing> ports=RoadConnections.exits(tile);
+            if(entry!=null)assertTrue(ports.contains(entry),"wrong port "+entry+" at "+current);
+            V pos=new V(current.x(),0,current.z());
+            if(pos.dot(forward)<-45&&pos.dot(outward)>14)return;
+            Facing exit=null;
+            for(Facing port:ports){
+                if(port==entry)continue;
+                if(entry!=null||port.dx*forward.x()+port.dz*forward.z() < -1e-6)exit=port;
+            }
+            assertNotNull(exit);
+            entry=RoadConnections.opposite(exit);
+            current=cells.get(key(current.x()+exit.dx,current.z()+exit.dz));
+        }
+        fail("outer edge did not reach the branch");
+    }
+    @Test void separateTurnLanes(){
+        for(boolean left:new boolean[]{false,true})for(Turn turn:List.of(Turn.WIDEN,Turn.ISLAND)){
+            Route branch=route(2,p(0,-64),p(0,64));
+            Settings options=new Settings(Join.CROSS,5,24,20,4,true,Map.of(new ArmKey(2,1),turn));
+            var plan=RoadPlanner.plan(new Design(List.of(main(),branch),Map.of(new Key(1,2,0),options),left,true,5));
+            assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+            assertFalse(at(plan,left?-8:8,17).walk());
+            assertTrue(at(plan,left?-10:10,17).walk());
+            assertTrue(at(plan,6,46).walk());
+        }
+    }
+    @Test void parallelAndUnderpass(){
+        assertTrue(build(main(),route(2,p(-80,20),p(80,20))).nodes().isEmpty());
+        var underpass=build(main(),route(2,new V(0,67,-64),new V(0,67,64)));
+        assertFalse(underpass.issues().isEmpty());
+    }
+    @Test void noChangeToUnconnectedExisting(){
+        var old=main();
+        var scan=new Route(1,old.points(),old.profile(),Flow.BOTH,false,false,true,0);
+        assertTrue(build(scan).blocks().isEmpty());
+    }
+    @Test void throughCrossingOnSlope(){
+        var plan=build(route(1,new V(-60,61,0),new V(60,67,0)),route(2,p(0,-60),p(0,60)));
+        assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+    }
+    @Test void branchRemainsAttachedWhenMovingMain(){
+        var d=new Design(List.of(main(),route(2,p(0,0),p(0,50))),Map.of(),false,true,5);
+        var moved=d.move(0,1,p(80,20));
+        assertEquals(p(0,10),moved.roads().get(1).points().getFirst());
+        assertEquals(3,RoadPlanner.plan(moved).nodes().getFirst().arms().size());
+    }
+    @Test void curvedRoadWithTwoJunctions(){
+        Route road=route(1,p(-96,0),p(0,-20),p(96,0)).options(Flow.BOTH,true,false);
+        var plan=build(road,route(2,p(-42,-60),p(-42,60)),route(3,p(42,-60),p(42,60)));
+        assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        assertEquals(2,plan.nodes().size());
+    }
+}

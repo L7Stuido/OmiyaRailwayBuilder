@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沥青轮迹对照</title>
+<style>
+body{margin:0;background:#182020;color:#f3f6ed;font:16px/1.7 "Microsoft YaHei UI",sans-serif}
+main{max-width:1120px;padding:26px;margin:auto}h1{font-size:26px;margin:0}p{color:#bacdc6;margin:4px 0 18px}
+canvas{display:block;width:100%;height:auto;border-radius:8px}section{display:flex;flex-wrap:wrap;gap:16px 32px;margin:20px 0}
+label{flex:1 0 185px}output{color:#8fe2c6;float:right}input{display:block;width:100%;accent-color:#85d9b3}
+</style>
+<main>
+<h1>沥青轮迹对照</h1>
+<p>左侧为原路面，右侧叠加两条柔边磨耗带。拖动滑块比较效果。此页为材质模拟。</p>
+<canvas id="road" width="1280" height="620"></canvas>
+<section>
+<label>加深幅度<output id="strengthLabel"></output><input id="strength" type="range" min="0" max="32" value="15"></label>
+<label>双轮中心间距<output id="gaugeLabel"></output><input id="gauge" type="range" min="12" max="22" value="16"></label>
+<label>单条轮迹宽度<output id="bandLabel"></output><input id="band" type="range" min="3" max="13" value="8"></label>
+</section>
+<p>每条车道宽 4 格。纹理沿行进方向连续，轮迹深浅有轻微变化，车道线保持原色。</p>
+</main>
+<script>
+const byId=id=>document.getElementById(id)
+const ctx=byId('road').getContext('2d')
+const frame=ctx.createImageData(1280,620)
+function render(){
+ const amount=Number(byId('strength').value)/100
+ const gauge=Number(byId('gauge').value)/10
+ const width=Number(byId('band').value)/10
+ byId('strengthLabel').textContent=Math.round(amount*100)+'%'
+ byId('gaugeLabel').textContent=gauge.toFixed(1)+' 格'
+ byId('bandLabel').textContent=width.toFixed(1)+' 格'
+ let seed=854
+ for(let y=0;y<620;y++){
+  const scale=20+.079*y
+  const station=850/scale
+  const offset=1.4*Math.sin(station*.108)
+  for(let x=0;x<640;x++){
+   seed=(Math.imul(1664525,seed)+1013904223)>>>0
+   const lateral=(x-320)/scale-offset
+   const distance=Math.abs(lateral)
+   const drift=.06*Math.sin(station*.73+lateral*.22)
+   const tire=Math.abs(distance-2+drift)-gauge/2
+   const wear=Math.exp(-2.77*tire*tire/(width*width))*(.84+.13*Math.cos(station*.35)+.05*Math.sin(station*2.31+lateral))
+   const paint=Math.abs(distance-4)<.075||(distance<.07&&station%7<3.9)
+   const noise=(seed/4294967296-.5)*17+Math.cos(x*.24+y*.017)*2
+   const base=paint?220:distance<4.75?88+y*.033:distance<5?166:distance<5.55?140:83
+   for(let side=0;side<2;side++){
+    const i=4*(y*1280+x+side*640)
+    const shade=base*(side===1&&!paint&&distance<4?1-wear*amount:1)+noise
+    frame.data[i]=shade-(distance>5.55?10:0)
+    frame.data[i+1]=shade+(distance>5.55?22:5)
+    frame.data[i+2]=shade+(distance>5.55?-15:7)
+    frame.data[i+3]=255
+   }
+  }
+ }
+ ctx.putImageData(frame,0,0)
+ ctx.fillStyle='#e4e8db'
+ ctx.fillRect(638,0,4,620)
+}
+for(const input of document.querySelectorAll('input'))input.addEventListener('input',render)
+render()
+</script>
+</html>

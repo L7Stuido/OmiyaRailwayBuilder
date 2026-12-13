@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>公路路口推演</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#f5f6f1;color:#163734;font:16px/1.6 "Microsoft YaHei UI",system-ui,sans-serif}
+main {max-width:1250px;margin:auto;padding:32px 24px}
+h1 {font-size:28px;letter-spacing:.03em;margin:0 0 6px}
+h2 {font-size:17px;margin:0 0 12px}
+p {margin:0 0 18px;color:#4a6563;font-size:14px}
+section {display:grid;grid-template-columns:minmax(0,1fr) 310px;background:white;border:1px solid #d7dfd9}
+figure {margin:0;align-self:center}
+canvas {display:block;width:100%;height:auto}
+figcaption {display:flex;flex-wrap:wrap;gap:8px 22px;padding:14px 18px;font-size:14px;align-items:center}
+figcaption span {display:flex;gap:8px;align-items:center}
+i {display:inline-block;width:18px;height:12px}
+aside {padding:24px;border-left:1px solid #d7dfd9}
+label {display:block;margin-bottom:14px;font-size:15px}
+input {accent-color:#007264}
+input[type=range] {display:block;width:100%;margin:9px 0 18px}
+input[type=checkbox] {vertical-align:middle;width:17px;height:17px;margin:0 8px 3px 0}
+output {float:right;color:#007264;font-weight:bold;font-variant-numeric:tabular-nums}
+button {background:#edf4ef;color:#134d42;border:1px solid #aac9bc;border-radius:4px;font:inherit;padding:4px 13px;cursor:pointer}
+button:hover {background:#d2e9df}
+hr {border:0;border-top:1px solid #dce4df;margin:22px 0 16px}
+dl {display:grid;grid-template-columns:1fr auto;margin:0 0 12px;font-size:14px;gap:6px}
+dd {margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:bold}
+@media(max-width:850px){main{padding:16px 10px}section{display:block}aside{border-top:1px solid #d7dfd9;border-left:0;padding:16px}}
+</style>
+<main>
+<h1>公路路口推演</h1>
+<p>右侧通行 · 双向各一车道 · 每车道宽 4 格。拖动夹角，观察两侧人行道、停止线和灯位如何随路缘变化。</p>
+<section>
+<figure>
+<canvas id="map" width="1600" height="1380" aria-label="两条道路相交，右转加宽段、斑马线与信号灯的俯视示意"></canvas>
+<figcaption>
+<span><i style="background:#ded1b8"></i>人行道</span>
+<span><i style="background:#24796f"></i>右转专用道</span>
+<span><i style="border-top:3px dashed #c56621;height:2px"></i>模板裁切线</span>
+<span><i style="background:#162431;border-radius:5px;color:#ff755d;line-height:10px;text-align:center">●</i>进口灯位</span>
+</figcaption>
+</figure>
+<aside>
+<h2>路口几何</h2>
+<label>道路夹角<output id="degrees"></output><input type="range" id="angle" min="45" max="90" value="55"></label>
+<label>单侧人行道<output id="walkWidth"></output><input type="range" id="walk" min="1" max="4" value="2"></label>
+<label>路缘转角半径<output id="radiusValue"></output><input type="range" id="radius" min="4" max="8" value="4"></label>
+<label><input type="checkbox" id="right" checked>外扩一条右转专用道</label>
+<label><input type="checkbox" id="lights" checked>显示信号灯位置</label>
+<button id="square">直角路口</button> <button id="skew">55° 斜交口</button>
+<hr>
+<h2>从中心沿各路臂退让</h2>
+<dl id="distances"></dl>
+<p>橙线以外沿用原模板，线内按路缘重铺。退让距离包含转角、过街和停止线空间。专用道还需储车和渐变段。</p>
+<p style="margin:0">这是布局示意。点线表示转弯轨迹，灯位符号仅标记位置。实际施工还需核对地形、净空和方块朝向。</p>
+</aside>
+</section>
+</main>
+<script>
+const element = id => document.getElementById(id)
+const canvas = element('map')
+const ctx = canvas.getContext('2d')
+const radians = degrees => degrees * Math.PI / 180
+
+// 每条路臂从交点向外量距。正偏移在驶出方向右侧，负偏移为驶入车道。
+function local(arm, distance, offset) {
+  return [arm.cos * distance - arm.sin * offset, arm.sin * distance + arm.cos * offset]
+}
+
+function layout(angle, walk, radius, right) {
+  const heading = (angle - 90) / 2
+  const arms = [heading, heading + angle, heading + 180, heading + angle + 180].map((deg, i) => {
+    const extra = i === 1 && right
+    return {cos: Math.cos(radians(deg)), sin: Math.sin(radians(deg)), direction: radians(deg),
+            incoming: extra ? 8 : 4, outgoing: 4, extra}
+  })
+  arms.forEach((arm, i) => {
+    const next = arms[(i+1)%4]
+    const gap = radians(i%2 === 0 ? angle : 180-angle)
+    // 两侧路缘分别平移一个半径，交点即圆心。
+    const a = arm.outgoing + radius
+    const b = next.incoming + radius
+    arm.end = (b + a * Math.cos(gap)) / Math.sin(gap)
+    next.start = (a + b * Math.cos(gap)) / Math.sin(gap)
+    arm.center = local(arm, arm.end, a)
+    arm.sweep = Math.PI - gap
+  })
+  for (const arm of arms) {
+    const tangent = Math.max(arm.start, arm.end)
+    arm.crossing = tangent + 2
+    arm.stop = tangent + 4.5
+    arm.cut = Math.ceil(arm.stop + (arm.extra ? 16 : 3))
+  }
+  return {arms, walk, radius}
+}
+
+function arc(arm, radius) {
+  const points = []
+  for(let i=0; i<=36; i++) {
+    const angle = arm.direction - Math.PI/2 - arm.sweep*i/36
+    points.push([arm.center[0] + radius*Math.cos(angle), arm.center[1] + radius*Math.sin(angle)])
+  }
+  return points
+}
+
+function incomingEdge(arm, padding) {
+  const points = [local(arm, 150, -4-padding)]
+  if (arm.extra) {
+    for (let i=0; i<=20; i++) {
+      const t = i/20
+      const width = 4 + 4*t*t*(3-2*t)
+      points.push(local(arm, arm.stop+14-9*t, -width-padding))
+    }
+  }
+  points.push(local(arm, arm.start, -arm.incoming-padding))
+  return points
+}
+
+function shape(points, fill, stroke, width, dash=[]) {
+  ctx.beginPath()
+  ctx.moveTo(...points[0])
+  for (let i=1; i<points.length; i++) ctx.lineTo(...points[i])
+  if (fill) {
+    ctx.closePath()
+    ctx.fillStyle = fill
+    ctx.fill()
+  }
+  if (stroke) {
+    ctx.setLineDash(dash)
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = width
+    ctx.stroke()
+  }
+}
+
+function roadOutline(plan, padding) {
+  const polygon = []
+  for (const arm of plan.arms) {
+    polygon.push(...incomingEdge(arm,padding).reverse(), local(arm,150,arm.outgoing+padding),
+                 ...arc(arm,plan.radius-padding))
+  }
+  return polygon
+}
+
+function strip(arm, from, to, left, right, color) {
+  shape([local(arm,from,left),local(arm,from,right),local(arm,to,right),local(arm,to,left)],color)
+}
+
+function drawArm(arm, plan, index, scale) {
+  const side = -arm.incoming
+  const white = '#fafaf2'
+  const line = (a,b,width,color=white,dash=[]) => shape([local(arm,...a),local(arm,...b)],null,color,width,dash)
+  if (arm.extra) {
+    const pocket = incomingEdge(arm,0).slice(1,-1)
+    shape([...pocket,local(arm,arm.stop,-8),local(arm,arm.stop,-4)],'#24796f')
+    line([arm.stop,-4],[arm.stop+5,-4],.15)
+    line([arm.stop+5,-4],[arm.stop+12,-4],.15,white,[1,.8])
+    const s = arm.stop+2.8
+    line([s+1.3,-6],[s-.6,-6],.25)
+    line([s-.6,-6],[s-.6,-7],.25)
+    shape([local(arm,s-1.1,-6.7),local(arm,s-.6,-7.5),local(arm,s-.1,-6.7)],white)
+  }
+  shape(incomingEdge(arm,-.2),null,white,.13)
+  shape([local(arm,150,arm.outgoing-.2),...arc(arm,plan.radius+.2)],null,white,.13)
+  for (const lateral of [-.15,.15]) line([arm.stop,lateral],[150,lateral],.11,'#ffce56')
+  const crossing = arm.crossing
+  for(let lateral=side+.5; lateral<arm.outgoing; lateral++) {
+    line([crossing-1.1,lateral],[crossing+1.1,lateral],.52)
+  }
+  for(const edge of [side,arm.outgoing]) {
+    const outer = edge + Math.sign(edge)*Math.min(plan.walk,1.2)
+    strip(arm,crossing-1.2,crossing+1.2,edge,outer,'#f8eace')
+  }
+  line([arm.stop,side+.4],[arm.stop,-.4],.38)
+  const s = arm.stop+2.4
+  line([s+1,-2],[s-.6,-2],.25)
+  shape([local(arm,s-1.25,-2),local(arm,s-.3,-2.55),local(arm,s-.3,-1.45)],white)
+  const cutStart = -4 - plan.walk - 1
+  line([arm.cut,cutStart],[arm.cut,arm.outgoing+plan.walk+1],.26,'#ff962f',[.9,.55])
+  const label = local(arm,arm.cut,arm.outgoing+plan.walk+2.8)
+  ctx.fillStyle = '#173e34'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold '+Math.max(1.7,30/scale)+'px sans-serif'
+  ctx.fillText('ABCD'[index],...label)
+  if(element('lights').checked) {
+    ctx.save()
+    ctx.translate(...local(arm, arm.stop-.1,side-.65))
+    ctx.rotate(arm.direction)
+    ctx.fillStyle='#14252c'
+    ctx.fillRect(-1.25,-.54,2.5,1.08)
+    for(const [i,color] of ['#ff7c71','#f8d464','#51e3b0'].entries()) {
+      ctx.beginPath()
+      ctx.arc((i-1)*.76,0,.29,0,Math.PI*2)
+      ctx.fillStyle=color
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}
+
+function draw() {
+  const angle = +element('angle').value
+  const walk = +element('walk').value
+  const radius = +element('radius').value
+  const right = element('right').checked
+  const plan = layout(angle,walk,radius,right)
+  element('degrees').value = angle+'°'
+  element('walkWidth').value = walk+' 格'
+  element('radiusValue').value = radius+' 格'
+  const scale = 650/Math.max(30,...plan.arms.map(arm => Math.hypot(arm.cut,arm.outgoing+walk+5)))
+  ctx.setTransform(scale,0,0,scale,800,690)
+  ctx.fillStyle = '#d1e3d6'
+  ctx.fillRect(-150,-150,300,300)
+  shape(roadOutline(plan,walk),'#ded1b8','#baa886',.12)
+  shape(roadOutline(plan,0),'#36454a','#fffcf0',.12)
+  plan.arms.forEach((arm,i) => drawArm(arm,plan,i,scale))
+  if (right) {
+    const [exit,entry] = plan.arms
+    shape([local(exit,exit.stop+2,2),...arc(exit,plan.radius+2),local(entry,entry.stop,-6)],
+          null,'#6efbd3',.24,[.6,.55])
+  }
+  element('distances').innerHTML = plan.arms.map((arm,i) =>
+    '<dt>'+ 'ABCD'[i]+' 口'+(arm.extra?'　含右转道':'')+'</dt><dd>'+arm.cut+' 格</dd>').join('')
+}
+for(const input of document.querySelectorAll('input')) input.addEventListener('input',draw)
+element('square').onclick = () => { element('angle').value=90; draw() }
+element('skew').onclick = () => { element('angle').value=55; draw() }
+draw()
+</script>
+</html>

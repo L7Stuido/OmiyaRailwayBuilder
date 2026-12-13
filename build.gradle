@@ -140,6 +140,7 @@ if (providers.gradleProperty('railIntegration').isPresent()) {
     }
     dependencies {
         if (sablePhysics) runtimeOnly files(sableJar)
+        if (!sablePhysics) runtimeOnly files(gameMods + '/k_roads-1.0-neoforge-1.21.1.jar')
         runtimeOnly files(createJar, railxJar,
             gameMods + '/electroenergetics-1.21.1-1.2.0-127.jar', gameMods + '/kotlinforforge-5.11.0-all.jar')
         runtimeOnly files(fileTree(dir: gameMods, include: 'RailxOmiyaPlus-*.jar').singleFile)

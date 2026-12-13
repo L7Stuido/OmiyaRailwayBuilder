@@ -1,0 +1,319 @@
+package cn.axiomroads.loft.road;
+
+import cn.axiomroads.loft.core.GridLine;
+import cn.axiomroads.loft.core.RailPath.V;
+import cn.axiomroads.loft.core.RoadPlan;
+import static cn.axiomroads.loft.core.RoadConnections.opposite;
+import java.util.*;
+import static cn.axiomroads.loft.road.RoadProject.*;
+
+/** Resolve pavement first. Paint is applied only to the surviving surface on that level. */
+final class RoadSurface {
+    private final Design design;
+    private final Map<Long,List<Block>> columns=new LinkedHashMap<>();
+    private final List<Issue> issues;
+    private final List<Runnable> paint=new ArrayList<>();
+    private final Set<String> reported=new HashSet<>();
+    private int size;
+
+    RoadSurface(Design design,List<Issue> issues){
+        this.design=design;
+        this.issues=issues;
+    }
+    void problem(V point,String reason){
+        if(reported.add(reason))issues.add(new Issue(point,reason));
+    }
+    private int height(double y){return design.halves()?(int)Math.round(y*2):2*(int)Math.round(y);}
+    private static int rotation(V direction){
+        return Math.floorMod((int)Math.round(Math.atan2(-direction.x(),direction.z())/(Math.PI/2)),4);
+    }
+    private void put(Block block,boolean replace){
+        var list=columns.computeIfAbsent(key(block.x(),block.z()),ignored->new ArrayList<>(1));
+        for(int i=0;i<list.size();i++){
+            Block old=list.get(i);
+            int diff=Math.abs(old.top()-block.top());
+            if(diff>=2*(design.clearance()+1))continue;
+            V at=new V(block.x()+.5,block.top()*.5,block.z()+.5);
+            if(diff>2 && old.road()!=block.road())problem(at,"重叠道路净空不足");
+            if(old.walk()!=block.walk()){
+                if(replace||!block.walk())list.set(i,block);
+                return;
+            }
+            if(!old.modified()&&!block.modified()&&old.road()!=block.road()&&!block.walk())
+                problem(at,"道路边界重叠，请检查车道间距和接点");
+            if(replace||!old.modified()&&block.modified()||old.modified()==block.modified()&&
+                Math.abs(block.lateral())<Math.abs(old.lateral()))list.set(i,block);
+            return;
+        }
+        if(++size>2_000_000)throw new IllegalArgumentException("超过 Axiom 放样容量，请分段预览");
+        list.add(block);
+    }
+
+    record Section(V center,V tangent,double station,double low,double high,boolean modified) {
+        V point(double offset){return center.add(side(tangent).mul(offset));}
+    }
+
+    void strip(RoadAxis axis,Section a,Section b,boolean sidewalk,int sign){
+        Profile profile=axis.route.profile();
+        double w=profile.verge(sign);
+        if(sidewalk&&w==0)return;
+        double a1=a.low, a2=a.high,b1=b.low,b2=b.high;
+        if(sidewalk){
+            if(sign<0){a2=a1;b2=b1;a1-=w;b1-=w;}
+            else {a1=a2;b1=b2;a2+=w;b2+=w;}
+        }
+        V p=a.point(a1),q=a.point(a2),r=b.point(b2),s=b.point(b1);
+        V delta=flat(b.center.sub(a.center));
+        double len2=delta.dot(delta);
+        boolean modified=a.modified||b.modified;
+        polygon(List.of(p,q,r,s),(x,z)->{
+            V relative=new V(x+.5,0,z+.5).sub(a.center);
+            double t=len2<1e-8?0:Math.clamp(relative.dot(delta)/len2,0,1);
+            V center=a.center.lerp(b.center,t), dir=a.tangent.lerp(b.tangent,t);
+            double offset=side(dir).dot(relative.sub(delta.mul(t)));
+            if(sidewalk){
+                double edge=sign<0?a.low+(b.low-a.low)*t:a.high+(b.high-a.high)*t;
+                offset=sign*profile.half()+offset-edge;
+            }
+            put(new Block(x,z,height(center.y()),axis.route.id(),a.station+(b.station-a.station)*t,
+                offset,0,rotation(dir),sidewalk,modified),false);
+        });
+    }
+
+    interface Pixel {void accept(int x,int z);}
+    static void polygon(List<V> points,Pixel draw){
+        double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY;
+        for(V v:points){min=Math.min(min,v.z());max=Math.max(max,v.z());}
+        double[] cuts=new double[points.size()];
+        for(int z=(int)Math.ceil(min-.5);z+.5<max;z++){
+            int count=0;
+            V a=points.getLast();
+            for(V b:points){
+                if((a.z()>z+.5)!=(b.z()>z+.5))
+                    cuts[count++]=a.x()+(b.x()-a.x())*(z+.5-a.z())/(b.z()-a.z());
+                a=b;
+            }
+            Arrays.sort(cuts,0,count);
+            for(int k=1;k<count;k+=2)
+                for(int x=(int)Math.ceil(cuts[k-1]-.5);x+.5<cuts[k];x++)draw.accept(x,z);
+        }
+    }
+    void fill(List<V> polygon,RoadAxis surface,double s,RoadAxis grade,double station,int verge,boolean replace){
+        V base=grade.at(station),dir=grade.dir(station);
+        polygon(polygon,(x,z)->{
+            double u=new V(x+.5,0,z+.5).sub(base).dot(dir);
+            double y=grade.at(station+u).y();
+            double lateral=verge==0?0:verge*(surface.half()+.5);
+            put(new Block(x,z,height(y),surface.route.id(),s,lateral,0,rotation(surface.dir(s)),verge!=0,true),replace);
+        });
+    }
+
+    private void mark(int x,int z,double y,int code,int facing){
+        var list=columns.get(key(x,z));
+        if(list==null)return;
+        for(int i=0;i<list.size();i++){
+            Block old=list.get(i);
+            if(!old.walk()&&Math.abs(old.top()*.5-y)<1.25){
+                list.set(i,old.mark(code,facing));
+                return;
+            }
+        }
+    }
+    void area(List<V> polygon,int code,int facing){
+        paint.add(()->polygon(polygon,(x,z)->mark(x,z,polygon.getFirst().y(),code,facing)));
+    }
+    private record Dot(int x,int z,double y){}
+    private record Endpoint(int x,int z,int y,int code){}
+    private final Map<Endpoint,List<Dot>> ends=new HashMap<>();
+
+    private Endpoint endpoint(Dot dot,int code){
+        return new Endpoint(dot.x,dot.z,height(dot.y),code);
+    }
+
+    // Join before clipping: a turn can straddle two sections, so neither
+    // section alone has both neighbours needed to choose the paved corner.
+    private void join(List<Dot> dots,int code,boolean atStart){
+        Dot tip=atStart?dots.getFirst():dots.getLast();
+        List<Dot> other=ends.remove(endpoint(tip,code));
+        if(other==null)return;
+        boolean otherStartsHere=same(other.getFirst(),tip);
+        Dot from=otherStartsHere?other.get(1):other.get(other.size()-2);
+        Dot to=atStart?dots.get(1):dots.get(dots.size()-2);
+        if(same(from,to))return;
+        if(otherStartsHere==atStart)Collections.reverse(other);
+        ends.remove(endpoint(atStart?other.getFirst():other.getLast(),code),other);
+        if(atStart)dots.addAll(0,other.subList(0,other.size()-1));
+        else dots.addAll(other.subList(1,other.size()));
+        other.clear();
+    }
+    private boolean paved(Dot dot){
+        var list=columns.get(key(dot.x,dot.z));
+        if(list==null)return false;
+        for(Block block:list)if(!block.walk()&&Math.abs(block.top()*.5-dot.y)<1.25)return true;
+        return false;
+    }
+    // The line visits every touched cell, whereas pavement tests cell centres. At
+    // an outside corner use the other four-connected elbow inside the pavement.
+    private void followPavement(List<Dot> dots){
+        // A shallow diagonal may run outside for several cells. Propagate
+        // the corrected corner from either end of that run.
+        moveCorners(dots,1);
+        moveCorners(dots,-1);
+        for(int i=dots.size()-1;i>=2;i--){
+            if(i>=dots.size())continue;
+            if(same(dots.get(i),dots.get(i-2))){
+                dots.remove(i);
+                dots.remove(i-1);
+            }
+        }
+    }
+    private void moveCorners(List<Dot> dots,int step){
+        for(int i=step>0?1:dots.size()-2;i>0&&i+1<dots.size();i+=step){
+            Dot current=dots.get(i);
+            if(paved(current))continue;
+            Dot before=dots.get(i-1),after=dots.get(i+1);
+            if(before.x==after.x||before.z==after.z)continue;
+            Dot alternate=new Dot(before.x+after.x-current.x,before.z+after.z-current.z,current.y);
+            if(paved(alternate))dots.set(i,alternate);
+        }
+    }
+    void line(List<V> path,int code){
+        if(path.size()<2||code==0)return;
+        var dots=new ArrayList<Dot>();
+        for(int i=1;i<path.size();i++){
+            var a=path.get(i-1);
+            var b=path.get(i);
+            if(!a.finite()||!b.finite())throw new IllegalArgumentException("道路曲线坐标无效");
+            var start=new GridLine.Point(a.x(),0,a.z());
+            var end=new GridLine.Point(b.x(),0,b.z());
+            List<Dot> run=new ArrayList<>();
+            V delta=flat(b.sub(a));
+            double lengthSquared=delta.dot(delta);
+            GridLine.trace(start,end,c->{
+                double distance=(c.x()+.5-a.x())*delta.x()+(c.z()+.5-a.z())*delta.z();
+                double t=lengthSquared==0?0:Math.clamp(distance/lengthSquared,0,1);
+                run.add(new Dot(c.x(),c.z(),a.y()+(b.y()-a.y())*t));
+            });
+            if(run.getFirst().x!=grid(a.x())||run.getFirst().z!=grid(a.z()))Collections.reverse(run);
+            for(Dot dot:run){
+                if(!dots.isEmpty()&&same(dots.getLast(),dot))continue;
+                if(dots.size()>1&&same(dots.get(dots.size()-2),dot))dots.removeLast();
+                else dots.add(dot);
+            }
+        }
+        if(dots.size()<2)return;
+        dots.set(0,new Dot(dots.getFirst().x,dots.getFirst().z,path.getFirst().y()));
+        dots.set(dots.size()-1,new Dot(dots.getLast().x,dots.getLast().z,path.getLast().y()));
+        join(dots,code,true);
+        join(dots,code,false);
+        ends.put(endpoint(dots.getFirst(),code),dots);
+        ends.put(endpoint(dots.getLast(),code),dots);
+        paint.add(()->{
+            if(dots.isEmpty())return;
+            followPavement(dots);
+            if(dots.size()<2)return;
+            boolean closed=endpoint(dots.getFirst(),code).equals(endpoint(dots.getLast(),code));
+            if(closed)dots.removeLast();
+            for(int i=0;i<dots.size();i++){
+                Dot p=dots.get(i);
+                var in=i==0?null:direction(dots.get(i-1),p);
+                var out=i+1==dots.size()?null:direction(p,dots.get(i+1));
+                if(closed&&in==null)in=direction(dots.getLast(),p);
+                if(closed&&out==null)out=direction(p,dots.getFirst());
+                var corner=RoadPlan.corner(in,out);
+                var straight=in==null?out:in;
+                int facing=corner==null?straight.straight().ordinal():corner.first().ordinal();
+                int tile=corner==null?code:switch(code){
+                    case 125->106; case 126->109; case 112->116; case 113->117; default->code;
+                };
+                mark(p.x,p.z,p.y,tile,facing);
+            }
+        });
+    }
+    private static boolean same(Dot a,Dot b){return a.x==b.x&&a.z==b.z;}
+    private static RoadPlan.Facing direction(Dot a,Dot b){
+        if(a.x!=b.x)return b.x>a.x?RoadPlan.Facing.EAST:RoadPlan.Facing.WEST;
+        return b.z>a.z?RoadPlan.Facing.SOUTH:RoadPlan.Facing.NORTH;
+    }
+
+    // A filled unit square contributes one corner to each of its four surrounding blocks.
+    // Match all four edges, including the half-stripes on the sides of KRoads frame tiles.
+    void gore(List<V> polygon,RoadAxis axis,double station){
+        fill(polygon,axis,station,axis,station,0,true);
+        paint.add(()->{
+            Map<Long,Integer> masks=new LinkedHashMap<>();
+            polygon(polygon,(x,z)->{
+                for(int i=0;i<4;i++){
+                    long k=key(x+(i==0||i==3?1:0),z+(i<2?1:0));
+                    masks.merge(k,1<<i,(a,b)->a|b);
+                }
+            });
+            for(var e:masks.entrySet()){
+                int x=(int)(e.getKey()>>32),z=(int)(long)e.getKey();
+                int mask=e.getValue();
+                int tile=115,spin=0;
+                switch(Integer.bitCount(mask)){
+                    case 1 -> {
+                        spin=Integer.numberOfTrailingZeros(mask);
+                        tile=spin%2==0?132:107;
+                        if(tile==107)spin=(spin+3)%4;
+                    }
+                    case 2 -> {
+                        if(mask==3){tile=121;spin=1;}
+                        else if(mask==6)tile=120;
+                        else if(mask==12){tile=121;spin=3;}
+                        else if(mask==9){tile=120;spin=2;}
+                    }
+                    case 3 -> {
+                        int missing=Integer.numberOfTrailingZeros(15^mask);
+                        tile=missing%2==0?131:111;
+                        spin=tile==131?missing:(missing+3)%4;
+                    }
+                    default -> {}
+                }
+                if(Integer.bitCount(mask)==1){
+                    // A free lead continues the outside line at the nose of the gore.
+                    int i=Integer.numberOfTrailingZeros(mask);
+                    int dx=i==0||i==3?1:-1;
+                    int dz=i<2?1:-1;
+                    if(lead(x+dx,z,axis,station,1)){
+                        tile=i%2==0?123:122;
+                        spin=i%2==0?(i+1)%4:(i+2)%4;
+                    }else if(lead(x,z+dz,axis,station,0)){
+                        tile=i%2==0?122:123;
+                        spin=i%2==0?(i+2)%4:(i+1)%4;
+                    }
+                }
+                double u=new V(x+.5,0,z+.5).sub(axis.at(station)).dot(axis.dir(station));
+                mark(x,z,axis.at(station+u).y(),tile,spin);
+            }
+        });
+    }
+    private boolean lead(int x,int z,RoadAxis axis,double station,int direction){
+        var list=columns.get(key(x,z));
+        if(list==null)return false;
+        double along=new V(x+.5,0,z+.5).sub(axis.at(station)).dot(axis.dir(station));
+        double y=axis.at(station+along).y();
+        return list.stream().anyMatch(b->b.material()==125&&b.rotation()%2==direction&&Math.abs(b.top()*.5-y)<1);
+    }
+    Plan finish(List<Node> nodes){
+        paint.forEach(Runnable::run);
+        List<Block> result=new ArrayList<>(size);
+        for(var list:columns.values())for(Block b:list){
+            result.add(b);
+            if(b.walk()||!design.halves())continue;
+            checkStep(b,b.x()+1,b.z());
+            checkStep(b,b.x(),b.z()+1);
+        }
+        return new Plan(List.copyOf(result),List.copyOf(nodes),List.copyOf(issues));
+    }
+    private void checkStep(Block b,int x,int z){
+        var next=columns.get(key(x,z));
+        if(next==null)return;
+        for(Block other:next){
+            int difference=Math.abs(other.top()-b.top());
+            if(!other.walk()&&difference>1&&difference<2*design.clearance()&&(b.road()==other.road()||b.modified()&&other.modified()))
+                problem(new V(x+.5,b.top()*.5,z+.5),"路面台阶超过半格，请延长坡段或调整接点标高");
+        }
+    }
+}
