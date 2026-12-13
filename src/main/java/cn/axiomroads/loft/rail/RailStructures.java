@@ -152,7 +152,17 @@ final class RailStructures {
             data.put(cell,index);
         }
         if(palette.size()==1&&!excavate)return;
-        var loft=new ConnectedLoft(new LoftTemplate(template.width(),height,template.depth(),data,excavate?-1:0,oriented.padding()),RailPlan.BLOCK_LIMIT,excavate);
+        ConnectedLoft.CrossSection section=ConnectedLoft.Frame::at;
+        if(plan.transition!=null){
+            double pivotShift=(template.width()-1)/2-template.pivot();
+            section=(frame,x,y)->{
+                double lateral=x+pivotShift;
+                var p=frame.at(lateral,y);
+                var delta=plan.transition.shift(frame.s()-plan.stationOffset(),lateral+shift.lateral());
+                return new GridLine.Point(p.x()+delta.x(),p.y()+delta.y(),p.z()+delta.z());
+            };
+        }
+        var loft=new ConnectedLoft(new LoftTemplate(template.width(),height,template.depth(),data,excavate?-1:0,oriented.padding()),RailPlan.BLOCK_LIMIT,excavate,section);
         try {
             var last=frame(from,shift);
             for(double s=from+.25;s<to;s+=.25){var next=frame(s,shift);loft.segment(last,next);last=next;}
@@ -172,7 +182,7 @@ final class RailStructures {
                 // to clear diagonal elbows and functional-node placeholder rows.
                 var mask=new HashMap<GridLine.Cell,Integer>();
                 for(var seed:template.seeds())if(seed.state().is(Blocks.STRUCTURE_VOID))mask.put(new GridLine.Cell(seed.x(),seed.y(),seed.z()),0);
-                var clear=new ConnectedLoft(new LoftTemplate(template.width(),height,template.depth(),mask,-1,oriented.padding()),RailPlan.BLOCK_LIMIT,true);
+                var clear=new ConnectedLoft(new LoftTemplate(template.width(),height,template.depth(),mask,-1,oriented.padding()),RailPlan.BLOCK_LIMIT,true,section);
                 last=frame(from,shift);
                 for(double station=from+.25;station<to;station+=.25){var next=frame(station,shift);clear.segment(last,next);last=next;}
                 clear.segment(last,frame(to,shift));

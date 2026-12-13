@@ -30,6 +30,11 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
             if(existing!=null&&Math.abs(existing-s)<1e-6)stations.remove(existing);
             var baseline=Double.isFinite(s)?path.at(s):points.get(i);
             var position=Double.isFinite(s)?axis.at(path,s):points.get(i);
+            if(path==null&&route.getCompound("RailAnchors").contains("Starts")&&(i==0||i==points.size()-1)){
+                var group=RailAnchors.load(route.getCompound("RailAnchors")).group();
+                var row=i==0?group.starts():group.ends();
+                if(!row.isEmpty())position=RailAnchors.Group.center(row);
+            }
             result.add(new RailMapPoint(lane,i,s,position,baseline));
         }
         result.addAll(stations.values());

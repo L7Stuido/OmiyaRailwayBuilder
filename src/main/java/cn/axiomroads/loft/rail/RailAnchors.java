@@ -12,7 +12,46 @@ import java.util.*;
 import static cn.axiomroads.loft.core.RailPath.require;
 
 /** An existing single-curve RailX endpoint. tangent points out of the old railway. */
-public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSeam seam) {
+public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSeam seam,Group group) {
+    public RailAnchors(Anchor start,Anchor end,RailSeam seam){this(start,end,seam,null);}
+    record Group(List<Anchor> starts,List<Anchor> ends){
+        Group{
+            require(!starts.isEmpty()&&starts.size()<=4,"请选择 1～4 个实轨末端");
+            require(ends.isEmpty()||ends.size()==starts.size(),"两端所选股数必须相同");
+            starts=ordered(starts,true);
+            ends=ends.isEmpty()?List.of():ordered(ends,false);
+            var positions=new HashSet<BlockPos>();
+            for(var line:List.of(starts,ends))for(var a:line)
+                require(!a.junction()&&positions.add(a.pos()),"续建需要互不重复的实轨末端");
+        }
+        static V direction(List<Anchor> row){
+            var sum=row.stream().map(Anchor::tangent).reduce(V::add).orElseThrow();
+            require(sum.horizontal()>1e-6,"请选择同一端、朝向一致的轨道");
+            return sum.unit();
+        }
+        static V center(List<Anchor> row){
+            return row.stream().map(Anchor::center).reduce(V::add).orElseThrow().mul(1d/row.size());
+        }
+        private static List<Anchor> ordered(List<Anchor> row,boolean start){
+            var t=direction(row);
+            var side=new V(t.z(),0,-t.x()).unit().mul(start?1:-1);
+            var sorted=row.stream().sorted(Comparator.comparingDouble(a->a.center().dot(side))).toList();
+            for(int i=0;i<sorted.size();i++){
+                var a=sorted.get(i);
+                require(t.dot(a.tangent())>0,"请选择朝向一致的轨道末端");
+                if(i>0)require(a.center().sub(sorted.get(i-1).center()).dot(side)>.001,"所选端点无法按横向区分股道");
+            }
+            return sorted;
+        }
+    }
+    static RailAnchors grouped(List<Anchor> starts,List<Anchor> ends,RailSeam seam){
+        var g=new Group(starts,ends);
+        return new RailAnchors(g.starts.getFirst(),ends.isEmpty()?null:g.ends.getFirst(),seam,g);
+    }
+    List<Anchor> all(){
+        if(group==null)return java.util.stream.Stream.of(start,end).filter(Objects::nonNull).toList();
+        return java.util.stream.Stream.concat(group.starts.stream(),group.ends.stream()).toList();
+    }
     public RailAnchors(Anchor start,Anchor end){this(start,end,null);}
     public RailAnchors {require(seam==null||start!=null&&!start.junction(),"续建回执需要线路末端");}
     public static final RailAnchors NONE=new RailAnchors(null,null);
@@ -43,6 +82,13 @@ public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSe
         require(be.getConnections().size()==1,"请选择仅连接一条曲线的末端节点，不能接入交叉或中间节点");
         return fromCurve(level,pos,be.getConnections().values().iterator().next(),null);
     }
+    static Anchor capture(RailTrackView tracks,BlockPos pos){
+        var links=tracks.connections(pos);
+        var state=tracks.getBlockState(pos);
+        require(state.getBlock() instanceof com.lhwdev.minecraft.railx.flexiTrack.FlexiTrackBlock&&links.size()==1,
+            "请选择只有一条连接的 RailX 末端："+pos.toShortString());
+        return fromCurve(state,pos,links.values().iterator().next(),null);
+    }
     public static Anchor junction(Level level, BlockPos pos, V forward) {
         require(level.getBlockEntity(pos) instanceof FlexiTrackBlockEntity, "请选择已铺设的 RailX 中间节点");
         var edges=((TrackBlockEntity)level.getBlockEntity(pos)).getConnections();
@@ -70,9 +116,12 @@ public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSe
             && Math.abs(a.normals.getFirst().dot(new net.minecraft.world.phys.Vec3(axis.z,0,-axis.x).normalize()))<1e-4;
     }
     private static Anchor fromCurve(Level level,BlockPos pos,com.simibubi.create.content.trains.track.BezierConnection c,BlockPos through){
+        return fromCurve(level.getBlockState(pos),pos,c,through);
+    }
+    private static Anchor fromCurve(BlockState state,BlockPos pos,com.simibubi.create.content.trains.track.BezierConnection c,BlockPos through){
         var outward=c.axes.getFirst().scale(-1).normalize();
         var center=c.starts.getFirst().add(outward.scale(.5));
-        return new Anchor(pos.immutable(),level.getBlockState(pos),RailPlan.point(center),RailPlan.point(outward),RailPlan.point(c.normals.getFirst()),through==null?null:c.bePositions.getSecond(),through);
+        return new Anchor(pos.immutable(),state,RailPlan.point(center),RailPlan.point(outward),RailPlan.point(c.normals.getFirst()),through==null?null:c.bePositions.getSecond(),through);
     }
     public static void verify(Level level,Anchor expected) {
         if(expected==null)return;
@@ -91,6 +140,25 @@ public record RailAnchors(RailAnchors.Anchor start,RailAnchors.Anchor end,RailSe
     private static V vector(CompoundTag t){return new V(t.getDouble("X"),t.getDouble("Y"),t.getDouble("Z"));}
     private static CompoundTag save(Anchor a){var t=new CompoundTag();if(a.junction()){t.putLong("Incoming",a.incoming().asLong());t.putLong("Through",a.through().asLong());}t.putLong("Pos",a.pos().asLong());t.put("State",NbtUtils.writeBlockState(a.state()));t.put("Center",vector(a.center()));t.put("Tangent",vector(a.tangent()));t.put("Normal",vector(a.normal()));return t;}
     private static Anchor loadAnchor(CompoundTag t){return new Anchor(BlockPos.of(t.getLong("Pos")),NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(),t.getCompound("State")),vector(t.getCompound("Center")),vector(t.getCompound("Tangent")),vector(t.getCompound("Normal")),t.contains("Through")?BlockPos.of(t.getLong("Incoming")):null,t.contains("Through")?BlockPos.of(t.getLong("Through")):null);}
-    public CompoundTag save(){var t=new CompoundTag();if(seam!=null)t.put("Seam",seam.save());if(start!=null)t.put("Start",save(start));if(end!=null)t.put("End",save(end));return t;}
-    public static RailAnchors load(CompoundTag t){require(t!=null,"缺少接线约束");return new RailAnchors(t.contains("Start")?loadAnchor(t.getCompound("Start")):null,t.contains("End")?loadAnchor(t.getCompound("End")):null,t.contains("Seam")?RailSeam.load(t.getCompound("Seam")):null);}
+    private static ListTag row(List<Anchor> anchors){
+        var list=new ListTag();for(var a:anchors)list.add(save(a));return list;
+    }
+    private static List<Anchor> row(ListTag list){
+        require(list.size()<=4,"续建最多 4 股");
+        return list.stream().map(t->loadAnchor((CompoundTag)t)).toList();
+    }
+    public CompoundTag save(){
+        var t=new CompoundTag();
+        if(seam!=null)t.put("Seam",seam.save());
+        if(start!=null)t.put("Start",save(start));
+        if(end!=null)t.put("End",save(end));
+        if(group!=null){t.put("Starts",row(group.starts));t.put("Ends",row(group.ends));}
+        return t;
+    }
+    public static RailAnchors load(CompoundTag t){
+        require(t!=null,"缺少接线约束");
+        var seam=t.contains("Seam")?RailSeam.load(t.getCompound("Seam")):null;
+        if(t.contains("Starts"))return grouped(row(t.getList("Starts",10)),row(t.getList("Ends",10)),seam);
+        return new RailAnchors(t.contains("Start")?loadAnchor(t.getCompound("Start")):null,t.contains("End")?loadAnchor(t.getCompound("End")):null,seam);
+    }
 }

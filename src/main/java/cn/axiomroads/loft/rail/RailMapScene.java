@@ -14,14 +14,15 @@ public final class RailMapScene {
     private void add(int color,Vec3 a,Vec3 b){
         if(a!=null&&b!=null&&a.distanceToSqr(b)>1e-10)layers.computeIfAbsent(color,k->new ArrayList<>()).add(new Line(a,b));
     }
+    void addRail(int id,List<V> line){
+        for(int i=1;i<line.size();i++){
+            var a=RailPlan.vec(line.get(i-1));var b=RailPlan.vec(line.get(i));
+            var side=new Vec3(b.z-a.z,0,a.x-b.x).normalize().scale(.65);
+            add(color(id),a.add(side),b.add(side));add(color(id),a.subtract(side),b.subtract(side));
+        }
+    }
     RailMapScene(Map<Integer,List<V>> routes,RailPlan overhead){
-        routes.forEach((id,line)->{
-            for(int i=1;i<line.size();i++){
-                var a=RailPlan.vec(line.get(i-1));var b=RailPlan.vec(line.get(i));
-                var side=new Vec3(b.z-a.z,0,a.x-b.x).normalize().scale(.65);
-                add(color(id),a.add(side),b.add(side));add(color(id),a.subtract(side),b.subtract(side));
-            }
-        });
+        routes.forEach(this::addRail);
         if(overhead==null)return;
         for(var at:overhead.blocks.keySet()){
             if(overhead.blocks.get(at).isAir())continue;

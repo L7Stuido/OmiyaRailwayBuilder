@@ -24,6 +24,10 @@ public final class ConnectedLoft {
         Trace(int state,int x,int y) {this.state=state;this.x=x;this.y=y;}
     }
     private final LoftTemplate template;
+    @FunctionalInterface public interface CrossSection {
+        Point point(Frame frame,double offset,double height);
+    }
+    private CrossSection section=Frame::at;
     private final boolean solidBeforeClear;
     private final Set<Integer> roadLines;
     private final Set<Integer> roadMaterials;
@@ -41,6 +45,10 @@ public final class ConnectedLoft {
     /** Tunnel masks must never displace a swept wall or deck at a voxel boundary. */
     public ConnectedLoft(LoftTemplate template, int voxelLimit, boolean solidBeforeClear) {
         this(template,voxelLimit,Set.of(),Set.of(),solidBeforeClear);
+    }
+    public ConnectedLoft(LoftTemplate template,int voxelLimit,boolean solidBeforeClear,CrossSection section){
+        this(template,voxelLimit,solidBeforeClear);
+        this.section=section;
     }
     public ConnectedLoft(LoftTemplate template, int voxelLimit, Set<Integer> roadLines) {
         this(template,voxelLimit,roadLines,roadLines);
@@ -89,7 +97,7 @@ public final class ConnectedLoft {
             Frame begin = Math.abs(a.s - (slice - 0.5)) < 1e-9 && template.state(x, y, slice - 1) == 0 ? a.lerp(b, inset) : a;
             Frame end = Math.abs(b.s - (slice + 0.5)) < 1e-9 && template.state(x, y, slice + 1) == 0 ? b.lerp(a, inset) : b;
             double offset = x - template.pivot();
-            Point p = begin.at(offset, y), q = end.at(offset, y);
+            Point p = section.point(begin,offset,y), q = section.point(end,offset,y);
             int width = exposedLine(state,x,y,slice)?-1:template.priority(x, y, slice);
             long order = ((long)slice * template.height + y) * template.width + x;
             line(p, q, state, a.yaw + wrap(b.yaw-a.yaw)/2, width, order, begin.s, end.s, x, y);
@@ -106,7 +114,7 @@ public final class ConnectedLoft {
         for (var cell : template.cells(slice)) {
             int x=cell.x(),y=cell.y();
             if (!template.strip(x,y,slice)) continue;
-            Point point=frame.at(x-template.pivot(),y);
+            Point point=section.point(frame,x-template.pivot(),y);
             long order=((long)slice*template.height+y)*template.width+x;
             // Exactly one XZ anchor for the entire vertical column, never a swept footprint.
             line(point,point,template.state(x,y,slice),frame.yaw,0,order,frame.s,frame.s,x,y);
@@ -121,7 +129,7 @@ public final class ConnectedLoft {
     }
 
     private void lateral(Frame f, int x, int y, int z, long order) {
-        Point p = f.at(x - template.pivot(), y), q = f.at(x + 1 - template.pivot(), y);
+        Point p = section.point(f,x-template.pivot(),y), q = section.point(f,x+1-template.pivot(),y);
         int left = template.state(x, y, z), right = template.state(x + 1, y, z);
         // Different materials divide at the middle; side filling cannot reserve a thin line.
         Point middle = p.lerp(q, 0.5);

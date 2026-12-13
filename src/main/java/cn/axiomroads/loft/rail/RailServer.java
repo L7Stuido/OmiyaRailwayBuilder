@@ -110,7 +110,13 @@ public final class RailServer {
         for(var it=history.descendingIterator();it.hasNext();){
             var edit=it.next();
             if(!edit.dimension.equals(player.serverLevel().dimension().location())||edit.plan.terminals.isEmpty())continue;
-            if(edit.plan.terminals.size()!=1)return RailAnchors.NONE;
+            if(edit.plan.terminals.size()>4||edit.plan.routeCount>1)return RailAnchors.NONE;
+            if(edit.plan.terminals.size()>1){
+                var level=player.serverLevel();
+                if(!edit.plan.terminals.stream().allMatch(level::hasChunkAt))return RailAnchors.NONE;
+                try{return RailAnchors.grouped(edit.plan.terminals.stream().map(p->RailAnchors.capture(level,p)).toList(),List.of(),edit.plan.receipt());}
+                catch(IllegalArgumentException changed){return RailAnchors.NONE;}
+            }
             var pos=edit.plan.terminals.getFirst();
             if(!player.serverLevel().hasChunkAt(pos))return RailAnchors.NONE;
             try{return new RailAnchors(RailAnchors.capture(player.serverLevel(),pos),null,edit.plan.receipt());}
@@ -160,7 +166,7 @@ public final class RailServer {
         }
         RailVegetation.verify(level,p);
         p.preservedTracks.clear();
-        for(var anchor:new RailAnchors.Anchor[]{p.anchors().start(),p.anchors().end()})if(anchor!=null) {
+        for(var anchor:p.anchors().all()) {
             RailAnchors.verify(level,anchor);
             if(anchor.junction()) {
 

@@ -93,18 +93,21 @@ public final class RailClient {
     }
     public CompoundTag continueDraft(CompoundTag draft){
         var level=Minecraft.getInstance().level;
-        require(level!=null&&level.dimension().location().equals(continuationDimension),"当前维度尚无可续建的单股终点");
-        var next=RailProject.extend(draft,continuation.start(),0);next.put("RailAnchors",continuation.save());return next;
+        require(level!=null&&level.dimension().location().equals(continuationDimension)&&continuation.start()!=null,"当前维度尚无可续建的终点");
+        var row=continuation.group()==null?List.of(continuation.start()):continuation.group().starts();
+        return continueRow(draft,row,false);
     }
-    CompoundTag continueAt(CompoundTag draft,BlockPos pos){
-        var mc=Minecraft.getInstance();
-        var anchor=RailAnchors.capture(mc.level,pos);
-        var next=RailProject.extend(draft,anchor,0);
-        var project=next.getCompound(RailProject.KEY);
-        project.putIntArray("Skipped",RailProject.routes(next).keySet().stream().filter(id->id!=RailProject.active(next)).mapToInt(Integer::intValue).toArray());
-        if(mc.level.dimension().location().equals(continuationDimension)&&anchor.equals(continuation.start()))
-            next.put("RailAnchors",continuation.save());
-        return next;
+    CompoundTag continueRow(CompoundTag draft,List<RailAnchors.Anchor> row,boolean finish){
+        loadTemplates();
+        var base=savedBase!=null?savedBase:clipboardBase();
+        require(base!=null,"请先保存含轨道标记的轨基模板");
+        mapBase=base;
+        if(finish)return RailProject.finishContinuation(draft,row,base);
+        var anchors=RailAnchors.grouped(row,List.of(),null);
+        if(Minecraft.getInstance().level.dimension().location().equals(continuationDimension)
+            &&anchors.group().starts().equals(continuation.all()))
+            anchors=RailAnchors.grouped(row,List.of(),continuation.seam());
+        return RailProject.startContinuation(draft,anchors,base);
     }
     CompoundTag overheadDraft(CompoundTag draft,BlockPos start,BlockPos end){
         return overheadDraft(draft,RailExistingRoute.between(Minecraft.getInstance().level,start,end));
@@ -194,7 +197,7 @@ public final class RailClient {
     public cn.axiomroads.loft.core.RailPath mapPath(CompoundTag tag){
         if(tag.contains("RailExisting"))return RailExistingRoute.load(tag.getList("RailExisting",10)).geometry();
         var s=RailMapDocument.decode(tag);s=s.points(RailLaneLevel.controls(s.points(),RailLaneLevel.get(tag),mapAxis(tag)));var a=RailAnchors.load(tag.getCompound("RailAnchors"));
-        if(!a.any()||s.alignment().mode()!=2&&s.alignment().mode()!=3)return s.path();
+        if(a.group()==null&&(!a.any()||s.alignment().mode()!=2&&s.alignment().mode()!=3))return s.path();
         if(mapBase==null)try{mapBase=RailClipboard.capture().longitudinal();}catch(RuntimeException ignored){}
         require(mapBase!=null,"既有端点定线需要先准备轨基模板");
         return RailPlan.createPath(new RailRequest(s.points(),mapTemplateBase(tag),null,16,0,s.snap(),s.overrideGrade(),s.grade(),s.cant(),false,true,false).aligned(s.alignment()).anchored(a));
@@ -204,6 +207,7 @@ public final class RailClient {
         return base!=null&&tag.getBoolean("RailTrackAxis")?base.onTrackAxis():base;
     }
     RailMapAxis mapAxis(CompoundTag tag){
+        if(tag.getCompound("RailAnchors").contains("Starts"))return RailMapAxis.ZERO;
         return tag.contains("RailExisting")?RailMapAxis.ZERO:RailMapAxis.of(mapTemplateBase(tag));
     }
     public void mapBind() {
@@ -365,7 +369,7 @@ public final class RailClient {
         status=pending==0?"已清除钢笔路径和预览。":"已清除钢笔路径和预览，服务器施工仍在进行。";
     }
     private RailRequest requestFor(List<V> controls){
-        var base=existing.active()?referenceTemplate():separatePoles||terrainAdaptive?savedBase:clipboardBase();
+        var base=existing.active()?referenceTemplate():separatePoles||terrainAdaptive||anchors.group()!=null&&savedBase!=null?savedBase:clipboardBase();
         if(trackAxis&&base!=null&&!existing.active())base=base.onTrackAxis();
         if(existing.active()){
             require(savedPole!=null&&!terrainAdaptive,"补网需要独立网架并关闭地形施工");
@@ -374,7 +378,7 @@ public final class RailClient {
         }
         require(!separatePoles||savedPole!=null,"需要独立网架模板");
         controls=RailLaneLevel.controls(controls,laneLevel,RailMapAxis.of(base));
-        return new RailRequest(controls,base,!terrainAdaptive&&separatePoles?savedPole:null,span[0],poleHeight[0],snap,overrideGrade,grade[0],cant[0],wires,repair,tunnel,paving,alignment.spec(grade[0]),alignment.mode[0]==0?RailAnchors.NONE:anchors,new RailVegetation.Options(clearVegetation||terrainAdaptive,vegetationMargin[0],vegetationAbove[0])).placement(new RailPlacement(existing,bridgeOptions(),mastSide));
+        return new RailRequest(controls,base,!terrainAdaptive&&separatePoles?savedPole:null,span[0],poleHeight[0],snap,overrideGrade,grade[0],cant[0],wires,repair,tunnel,paving,alignment.spec(grade[0]),activeAnchors(),new RailVegetation.Options(clearVegetation||terrainAdaptive,vegetationMargin[0],vegetationAbove[0])).placement(new RailPlacement(existing,bridgeOptions(),mastSide));
     }
     public void buildSelected(CompoundTag draft,String list){buildSelected(draft,list,false);}
     void buildSelected(CompoundTag draft,String list,boolean civil){
@@ -423,6 +427,9 @@ public final class RailClient {
     RailPlan civilDesign(CompoundTag tag){
         return new RailPlan(civilRequest(tag));
     }
+    List<List<V>> continuationLines(CompoundTag tag){
+        return RailPlan.previewRails(civilRequest(tag));
+    }
     private RailRequest civilRequest(CompoundTag tag){
         var reader=new RailClient();reader.savedBase=savedBase;reader.mapBase=mapBase;reader.load(tag);
         return reader.civilRequest(RailMapDocument.decode(tag).points());
@@ -454,10 +461,19 @@ public final class RailClient {
                 require(nativeCurve!=null,"股道 "+(id+1)+" 已改线，请按实轨右键选择");
                 edges.add(RailExistingRoute.Edge.read(tracks::getBlockState,nativeCurve));
             }
-            routes.add(new RailExistingRoute(edges));
+            addSurveyLanes(routes,edges);
         }
         prepareOverheadRoutes(routes,tracks);
         return surveyedGroup(draft,routes,selection);
+    }
+    private static void addSurveyLanes(List<RailExistingRoute> routes,List<RailExistingRoute.Edge> edges){
+        int first=0;
+        for(int i=1;i<edges.size();i++){
+            if(edges.get(i-1).to().equals(edges.get(i).from()))continue;
+            routes.add(new RailExistingRoute(edges.subList(first,i)));
+            first=i;
+        }
+        routes.add(new RailExistingRoute(edges.subList(first,edges.size())));
     }
     private static void prepareOverheadRoutes(List<RailExistingRoute> routes,RailTrackView tracks){
         RailExistingRoute.joinContinuations(routes,pos->tracks.connections(pos).size()>2);
@@ -469,7 +485,7 @@ public final class RailClient {
         for(var request:selectedCivil(draft,selection).values()){
             var design=new RailPlan(request);
             var edges=design.curves.stream().map(c->RailExistingRoute.Edge.read(design.blocks::get,c)).toList();
-            routes.add(new RailExistingRoute(edges));
+            addSurveyLanes(routes,edges);
         }
         require(savedPole!=null,"请先保存网架模板");
         prepareOverheadRoutes(routes,new RailTrackView(Minecraft.getInstance().level));
@@ -480,14 +496,17 @@ public final class RailClient {
         var req=reader.requestFor(List.of());
         return new RailPlan(req,null,Minecraft.getInstance().level);
     }
+    private RailAnchors activeAnchors(){
+        return alignment.mode[0]==0&&anchors.group()==null?RailAnchors.NONE:anchors;
+    }
     private RailRequest civilRequest(List<V> controls){
         require(!existing.active(),"补网路径不能铺轨");
         var template=savedBase!=null?savedBase:clipboardBase();
-        require(template!=null&&template.singleTrack(),"每条股道请选择含一列轨道标记的轨基模板");
+        require(template!=null&&(anchors.group()!=null||template.singleTrack()),"每条股道请选择单线模板，复线请用「整体续建」");
         if(trackAxis)template=template.onTrackAxis();
         controls=RailLaneLevel.controls(controls,laneLevel,RailMapAxis.of(template));
         return new RailRequest(controls,template.civil(),null,span[0],0,snap,overrideGrade,grade[0],cant[0],false,repair,tunnel,
-            paving,alignment.spec(grade[0]),alignment.mode[0]==0?RailAnchors.NONE:anchors);
+            paving,alignment.spec(grade[0]),activeAnchors());
     }
     private void sendBatch(List<RailRequest> requests,Set<Integer> ids){
         var mc=Minecraft.getInstance();

@@ -124,6 +124,27 @@ public final class RailPlan {
     public final Set<BlockPos> concretePoles=new LinkedHashSet<>();
     public final Set<BlockPos> fakeTracks=new LinkedHashSet<>();
     public final RailPath path;
+    final RailTransition transition;
+    // Map edits only need fitted rails. Avoid sweeping the full bridge and tunnel on every node change.
+    static List<List<V>> previewRails(RailRequest request){
+        var plan=new RailPlan(request,createPath(request));
+        var lines=new ArrayList<List<V>>();
+        for(var curve:plan.curves){
+            var points=new ArrayList<V>();
+            points.add(plan.nodes.get(curve.bePositions.getFirst()).center());
+            int steps=Math.max(2,(int)Math.ceil(curve.getLength()));
+            for(int i=0;i<=steps;i++)points.add(point(curve.getPosition((double)i/steps)));
+            points.add(plan.nodes.get(curve.bePositions.getSecond()).center());
+            lines.add(points);
+        }
+        return lines;
+    }
+    private RailPlan(RailRequest r,RailPath centerline){
+        request=r;terrain=null;deckWorld=null;placement=r.placement();poleCount=0;
+        path=centerline;transition=new RailTransition(path,r);
+        buildTracks(RailTransition.columns(r.base(),r.anchors().group().starts().size()));
+        require(overlappingTracks.isEmpty(),"过渡段轨道节点重叠，请拉长过渡曲线");
+    }
     double totalLength;
     int routeCount=1;
     final List<BlockPos> batchRoots=new ArrayList<>();
@@ -141,7 +162,7 @@ public final class RailPlan {
     private final Map<BlockPos,Conflict> conflicts=new LinkedHashMap<>();
     private final Set<BlockPos> overlappingTracks=new HashSet<>();
 
-    public RailPlan(RailRequest r) {this(r,null);}
+    public RailPlan(RailRequest r) {this(r,null,null);}
     final RailTerrain.Selection terrain;
     public RailPlan(RailRequest r,RailTerrain.Selection terrain) {
         this(r,terrain,null);
@@ -163,9 +184,10 @@ public final class RailPlan {
             }
         }
         require(!rails.isEmpty()&&rails.size()<=4,"模板需要 1～4 列 Create／RailX 轨道标记（沿本地 Z 方向）");
-        require(!r.anchors().any()||r.alignment().mode()!=0&&rails.size()==1,"既有轨道接线约束需要铁路定线模式和单股轨道模板；复线请分别接入端点");
+        require(!r.anchors().any()||r.anchors().group()!=null||r.alignment().mode()!=0&&rails.size()==1,"复线请 Ctrl 选择同侧所有末端，右键「整体续建」");
         require(r.placement().side()==RailPlacement.Side.TEMPLATE||rails.size()==1,"选择网架侧别需要单线模板");
         path=createPath(r);totalLength=path.length();
+        transition=r.anchors().group()==null?null:new RailTransition(path,r);
         boolean onlyWire=r.placement().route().active();
         require(!onlyWire||terrain==null,"既有线补网不执行地形土建");
         var structures=new RailStructures(this,r,List.copyOf(rails.values()));
@@ -201,6 +223,7 @@ public final class RailPlan {
     }
     /** Geometry is also available when a later civil/electrical planning stage fails. */
     static RailPath createPath(RailRequest r) {
+        if(r.anchors().group()!=null)return RailTransition.path(r);
         if(r.placement().route().active())return r.placement().route().geometry();
         var controls=new ArrayList<>(r.controls());Double initialHeading=null;
         if(r.alignment().mode()==3&&r.anchors().any()){
@@ -240,7 +263,7 @@ public final class RailPlan {
             try{
                 for(int i=1;i<stations.size();i++)fit(seed,block,line,stations.get(i-1),stations.get(i),0);
             }catch(RadiusFailure failed){
-                if(request.alignment().mode()!=3||request.controls().size()!=2||anchors().start()==null||anchors().end()==null||path.length()>128
+                if(transition!=null||request.alignment().mode()!=3||request.controls().size()!=2||anchors().start()==null||anchors().end()==null||path.length()>128
                     ||request.cant()!=0||anchors().start().normal().y()<.999999||anchors().end().normal().y()<.999999)throw failed;
                 // Half-block rail ends shorten each native curve. Extra subdivision can tighten a crossover.
                 var partial=curves.subList(firstCurve,curves.size());partial.forEach(curveSourceY::remove);partial.clear();line.clear();
@@ -370,13 +393,14 @@ public final class RailPlan {
     private final Map<NodeKey,Node> nodeCache=new HashMap<>();
     private Node node(RailRequest.Seed seed,FlexiTrackBlock block,double s) {
         var key=new NodeKey(seed,s);if(nodeCache.containsKey(key))return nodeCache.get(key);
-        var f=path.frame(s,seed.x()+seed.offsetX()-request.base().pivot(),seed.y()+seed.offsetY()-.5+trackLift,request.snap(),request.cant());
+        var f=transition==null?path.frame(s,seed.x()+seed.offsetX()-request.base().pivot(),seed.y()+seed.offsetY()-.5+trackLift,request.snap(),request.cant())
+            :transition.frame(seed,s,request.cant());
         V p=f.center();
-        V normal=normal(s,f);
+        V normal=normal(seed,s,f);
         // With paving enabled keep invisible anchors in the cell above the surface;
         // RailX's negative sub-block height retains the exact same rail geometry.
         BlockPos pos=new BlockPos((int)Math.floor(p.x()),request.paving().enabled()?(int)Math.ceil(p.y()-1e-8):(int)Math.floor(p.y()+.5),(int)Math.floor(p.z()));
-        var endpoint=s<1e-7?request.anchors().start():s>path.length()-1e-7?request.anchors().end():null;
+        var endpoint=s<1e-7?anchor(seed,true):s>path.length()-1e-7?anchor(seed,false):null;
         if(endpoint!=null) {
             var desired=s<1e-7?endpoint.tangent():endpoint.tangent().mul(-1);
             require(p.distance(endpoint.center())<1e-5,String.format(Locale.ROOT,"接线端点位置不符，距离 %.4f 米；请调整段长／转角／坡段",p.distance(endpoint.center())));
@@ -394,13 +418,20 @@ public final class RailPlan {
             }
             if(repairedPos!=null){pos=repairedPos;repaired++;}
         }
-        if(endpoint!=null)require(endpoint.state().getBlock()==block,"接线端点与模板轨道材质不同");
+        if(endpoint!=null&&transition==null)require(endpoint.state().getBlock()==block,"接线端点与模板轨道材质不同");
         var result=new Node(pos,endpoint==null?block.defaultBlockState():endpoint.state(),p,f.tangent(),normal);nodeCache.put(key,result);return result;
     }
-    private V normal(double s,RailPath.Frame f) {
-        V normal=f.normal();double ramp=Math.min(path.length()/2,request.alignment().cantRamp());
+    private RailAnchors.Anchor anchor(RailRequest.Seed seed,boolean start){
+        if(transition!=null)return transition.anchor(seed,start);
+        return start?anchors().start():anchors().end();
+    }
+    private V normal(RailRequest.Seed seed,double s,RailPath.Frame f) {
+        V normal=f.normal();
         for(boolean start:new boolean[]{true,false}) {
-            var anchor=start?request.anchors().start():request.anchors().end();double distance=start?s:path.length()-s;
+            var anchor=anchor(seed,start);double distance=start?s:path.length()-s;
+            double ramp=Math.min(path.length()/2,request.alignment().cantRamp());
+            if(transition!=null)ramp=Math.min(transition.ramp(seed,start),ramp);
+            if(anchor!=null&&distance<1e-7)return anchor.normal();
             if(anchor!=null&&distance<=ramp){double u=distance/ramp;u=u*u*(3-2*u);normal=anchor.normal().lerp(normal,u);normal=normal.sub(f.tangent().mul(normal.dot(f.tangent()))).unit();}
         }
         return normal;
@@ -414,6 +445,7 @@ public final class RailPlan {
         if(!valid) {
             if(b-a<4||depth>=8){
                 String detail=fitFailure+String.format(Locale.ROOT,"（里程 %.2f～%.2f 米）",a,b);
+                if(transition!=null)detail=transition.suggestion(seed,(a+b)/2)+detail;
                 if(radiusProblem(curve)!=null)throw new RadiusFailure(detail);
                 throw new IllegalArgumentException("原生轨道无法拟合，请放缓曲线或调整过渡长度 · "+detail);
             }
@@ -471,10 +503,11 @@ public final class RailPlan {
             V p=point(c.getPosition((double)i/samples));
             if(!p.finite())return false;
             nativePoints.add(p);
-            target.add(path.offset(start+(end-start)*i/samples,lateral,seed.y()+seed.offsetY()-.5+trackLift));
+            double station=start+(end-start)*i/samples;
+            target.add(transition==null?path.offset(station,lateral,seed.y()+seed.offsetY()-.5+trackLift):transition.point(seed,station));
             if(path.alignment()!=null) {
                 double u=(double)i/samples;
-                var expected=normal(a+(b-a)*u,path.frame(a+(b-a)*u,lateral,0,false,request.cant()));
+                var expected=normal(seed,a+(b-a)*u,path.frame(a+(b-a)*u,lateral,0,false,request.cant()));
                 double angle=Math.toDegrees(Math.acos(Math.clamp(point(local.getNormal(u)).unit().dot(expected),-1,1)));
                 if(angle>.35){fitFailure=String.format(Locale.ROOT,"超高误差 %.3f°",angle);return false;}
             }

@@ -35,6 +35,7 @@ public record RailRequest(List<RailPath.V> controls,RailTemplate base,RailTempla
         require(alignment!=null,"缺少定线设置");
         require(anchors!=null,"缺少接线约束");
         require(base!=null,"缺少轨基模板");
+        if(anchors.group()!=null)base=RailTransition.centered(base,anchors.group().starts().size());
         require(placement!=null,"缺少施工设置");
         require(vegetation!=null,"缺少植被清理设置");
         if(placement.route().active())require(pole!=null&&!anchors.any()&&!tunnel&&!paving.enabled()&&!vegetation.enabled(),"既有线补网需要独立网架模板并禁用土建");

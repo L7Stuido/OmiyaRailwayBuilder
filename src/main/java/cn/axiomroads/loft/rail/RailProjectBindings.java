@@ -22,6 +22,7 @@ final class RailProjectBindings {
                 if(depends(starts,key,pending)||depends(ends,key,pending))continue;
                 var request=selected.get(id);
                 var anchors=request.anchors();
+                if(anchors.group()!=null){it.remove();continue;}
                 var start=anchors.start();var end=anchors.end();
                 for(boolean first:List.of(true,false)){
                     var links=first?starts:ends;

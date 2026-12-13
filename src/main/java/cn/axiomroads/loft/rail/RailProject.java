@@ -186,6 +186,36 @@ final class RailProject {
         settings.put("PathPoints",points);settings.putInt("CurveType",4);settings.putBoolean("Looped",false);
         settings.putBoolean("ConnectedLoftRail",true);settings.putInt("ConnectedLoftShape",2);
     }
+    static CompoundTag startContinuation(CompoundTag draft,RailAnchors anchors,RailTemplate template){
+        var row=anchors.group().starts();
+        var center=RailTransition.baseline(row,RailTransition.height(template,row.size()));
+        var tangent=RailAnchors.Group.direction(row);
+        var next=slot(draft,0,true);
+        var project=next.getCompound(KEY);
+        project.putIntArray("Skipped",routes(next).keySet().stream().filter(id->id!=active(next)).mapToInt(Integer::intValue).toArray());
+        next.putBoolean("RailSnap",false);next.putBoolean("RailOverrideGrade",false);
+        next.putFloat("RailGrade",(float)(1000*tangent.y()/tangent.horizontal()));
+        next.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.nodes(0)));
+        next.put("RailAnchors",anchors.save());
+        if(row.size()>1){
+            var options=RailPlacement.editorSettings(next.getCompound("RailBridgeFine"));
+            next.put("RailBridgeFine",new RailPlacement(RailExistingRoute.EMPTY,options.bridge(),RailPlacement.Side.TEMPLATE).save());
+        }
+        points(next,center,center);next.getList("PathPoints",Tag.TAG_COMPOUND).remove(1);
+        return next;
+    }
+    static CompoundTag finishContinuation(CompoundTag draft,List<RailAnchors.Anchor> ends,RailTemplate template){
+        var current=RailAnchors.load(draft.getCompound("RailAnchors"));
+        require(current.group()!=null&&current.end()==null,"请先选择起点整体续建");
+        var anchors=RailAnchors.grouped(current.group().starts(),ends,current.seam());
+        var next=draft.copy();var points=next.getList("PathPoints",Tag.TAG_COMPOUND);
+        require(!points.isEmpty()&&points.size()<16,"请给终点预留一个控制点");
+        var center=RailTransition.baseline(ends,RailTransition.height(template,ends.size()));
+        var point=new CompoundTag();var pos=BlockPos.containing(RailPlan.vec(center));
+        point.putInt("X",pos.getX());point.putInt("Y",pos.getY());point.putInt("Z",pos.getZ());
+        points.add(point);next.put("RailAnchors",anchors.save());
+        return next;
+    }
     static CompoundTag extend(CompoundTag draft,RailAnchors.Anchor anchor,int turn){
         require(anchor!=null,"当前维度没有可用的施工终点");
         var next=slot(draft,0,true);

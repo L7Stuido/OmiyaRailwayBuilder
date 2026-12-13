@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路施工总教程 · Connected Loft alpha.55</title>
+<title>铁路施工总教程 · Connected Loft alpha.56</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.55</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.56</p>
 <h1>铁路施工总教程</h1>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
 <p>两个入口都在同一张地图里。打开 <strong>Axiom → 钢笔工具 → 形状 → 铁路</strong>，点<strong>「二维地图（全屏定线）」</strong>。</p>
@@ -38,11 +38,11 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.55。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.56。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
-<p>回到二维地图，在「股道」点<strong>「保存单线轨基」</strong>。看到下方提示「已保存轨基」后，就可以反复用它铺线。</p>
+<p>回到二维地图，在「股道」点<strong>「保存轨基模板」</strong>。看到下方提示「已保存轨基」后，就可以反复用它铺线。</p>
 
 <h3>2　在地图上点起点和终点</h3>
 <p>点<strong>「新建轨道」</strong>，在空地上左键点一下，出现起点 P1。沿想行车的方向，在约 96 格外再点一下，出现终点 P2。两点之间的设计线就是两根钢轨的中心。滚轮缩放，空白处按住右键拖动可平移地图。</p>
@@ -114,12 +114,15 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </section>
 
 <section id="continue">
-<h2>从上一次施工的终点接着修</h2>
+<h2>单线、复线一起续建，或接通两段既有线</h2>
 <ol>
-<li>刚铺完一段单股线路，在同一维度打开「文件」，点<strong>「从上次终点续建」</strong>。如果想自己指定接哪一端，在二维地图右键只有一个连接的 RailX 实轨端点，点<strong>「从此端续建」</strong>。</li>
-<li>地图会从该点向外给出约 32 米的直线，起点、方向和坡度取自实轨。看清延伸方向，在「平面」加直线或圆弧，在「纵断」查看坡度。</li>
-<li>确认续建股为「已选」，用①铺下一段。若上一段是带网架一起施工的，要跨接缝延续杆距和接线，请沿用原网架模板与侧别，并使用与上一段匹配的续建记录。分两次铺轨和架网时，可把接缝两侧作为一个实轨区间补网。</li>
+<li>复制带有 1～4 列轨道标记的轨基，在「股道」点<strong>「保存轨基模板」</strong>。续建复线就用两列标记，左右选取顺序随意。旧线和模板的线间距可以不同。</li>
+<li>在二维图按住 <kbd>Ctrl</kbd> 逐个左键点同一侧的 RailX 末端，每个末端只连着一条曲线。确认橙框后右键点<strong>「整体续建」</strong>。刚用一套模板铺完一段，也可以用「文件 → 从上次终点续建」。单股可直接右键「从此端续建」。</li>
+<li>中心点 P1 已固定。向前左键放 P2，首段分别接入各股原来的位置、方向、坡度和超高。到 P2 恢复模板间距，继续左键画后面的线路。按住 Shift 可锁定直线方向，滚轮换向。</li>
+<li>要接到另一组旧轨，按住 <kbd>Ctrl</kbd> 选齐另一侧同样数量的末端，右键点<strong>「连接至此」</strong>。可以从 P1 直接连接，也可以先画几个中间点。两端按行进方向从左到右配对。</li>
+<li>查看浅蓝色的各股钢轨和「三维总览」。红线表示需要修改，按提示把 P2 拉远或减小转角。点<strong>「① 铺所选轨道及轨基」</strong>，一次施工撤销可撤掉本段全部股道。架网时再点②勘测，或选接缝两侧的端点统一补网。</li>
 </ol>
+<p><strong>例如</strong>，原复线间距 8 格，模板间距 6 格，首段两股向内各收 1 格。轨间的桥面、轨基和隧道断面逐渐收窄，桥缘和墙体跟随外侧钢轨，保留模板边距。若两端直接相连，整段在两组实际端点之间平滑过渡。</p>
 <figure><img src="rail-guide-assets/station/11-continue-menu.png" loading="lazy" alt="从二维地图上已铺单股轨道末端的右键菜单开始续建"><figcaption>右键前先辨认轨道实际结束的那一端。服务器重启后也可用这个入口重新选端点。</figcaption></figure>
 </section>
 
