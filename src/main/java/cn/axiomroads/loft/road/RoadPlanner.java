@@ -132,6 +132,9 @@ public final class RoadPlanner {
         }
         double width(int side){return axis.half()+(side==inside?extra:0);}
         int walk(int side){return axis.route.profile().verge(side*sign);}
+        boolean hasCrosswalk(Settings settings){
+            return settings.crossing()&&!axis.route.highway()&&stop>Math.max(from,to)+3;
+        }
         V point(V center,double s,double offset){return center.add(dir.mul(s)).add(side(dir).mul(offset));}
         double angle(){return Math.atan2(dir.z(),dir.x());}
     }
@@ -185,6 +188,7 @@ public final class RoadPlanner {
             double available=arm.sign<0?arm.station:arm.axis.length-arm.station;
             double required=arm.stop+(arm.extra>0?16:3);
             arm.reach=Math.min(available,Math.ceil(required));
+            arm.stop=Math.min(arm.stop,arm.reach-.5);
             if(available<tangent+1||arm.extra>0&&available<required)
                 surface.problem(arm.axis.at(arm.station+arm.sign*available),"路口需再延长 "+(int)Math.ceil(required-available)+" 格");
             if(arm.turn==Turn.RESERVED&&arm.axis.half()<settings.lane()*1.5&&arm.axis.route.flow()==Flow.BOTH)
@@ -216,11 +220,17 @@ public final class RoadPlanner {
     private List<V> edge(Link link,Arm arm,int side,double padding){
         double start=side>0?arm.from:arm.to;
         double end=Math.max(arm.reach,start);
+        // The curb continues around the corner. The painted edge ends before the crossing.
+        double first=start;
+        if(padding<0){
+            double limit=arm.hasCrosswalk(link.node().settings())?arm.stop-1:arm.stop;
+            first=Math.clamp(limit,start,end);
+        }
         V p=link.node().center();
         var result=new ArrayList<V>();
-        int count=Math.max(1,(int)Math.ceil((end-start)*2));
+        int count=Math.max(1,(int)Math.ceil((end-first)*2));
         for(int i=0;i<=count;i++){
-            double s=start+(end-start)*i/count;
+            double s=first+(end-first)*i/count;
             double w=arm.width(side);
             if(side==arm.inside)w-=arm.extra*ease((s-arm.stop-5)/9);
             V local=arm.point(p,s,side*(w+padding));
@@ -242,15 +252,10 @@ public final class RoadPlanner {
     private void roundCorner(Link link,Corner corner){
         Arm a=corner.a,b=corner.b;
         double width=Math.max(a.walk(-1),b.walk(1));
-        if(corner.radius==0){
-            V center=link.node().center();
-            surface.line(List.of(a.point(center,0,.5-a.width(-1)),b.point(center,0,b.width(1)-.5)),125);
-            return;
-        }
+        if(corner.radius==0||width==0)return;
         var band=new ArrayList<>(corner.arc(0));
         band.addAll(corner.arc(width).reversed());
-        if(width>0)surface.fill(band,a.axis,a.station,link.main(),link.s(),-a.sign,false);
-        surface.line(corner.arc(-.5),125);
+        surface.fill(band,a.axis,a.station,link.main(),link.s(),-a.sign,false);
     }
 
     private void island(Link link,Corner corner){
@@ -309,25 +314,27 @@ public final class RoadPlanner {
         Settings settings=link.node().settings();
         double sign=arm.inside;
         double left=arm.width(1),right=arm.width(-1);
-        double stop=Math.min(arm.stop,arm.reach-.5);
+        double stop=arm.stop;
         int facing=Math.floorMod((int)Math.round(Math.atan2(arm.dir.x(),-arm.dir.z())/(Math.PI/2)),4);
-        if(arm.inbound){
-            double inside=arm.axis.route.flow()==Flow.BOTH?sign*.5:-sign*(arm.axis.half()-1);
-            double outside=arm.axis.half()+(arm.turn==Turn.ISLAND?0:arm.extra);
-            bar(arm,center,stop-.5,stop+.5,inside,sign*(outside-1),118,facing);
-        }
-        if(settings.crossing()&&!arm.axis.route.highway()&&stop>Math.max(arm.from,arm.to)+3){
+        if(arm.hasCrosswalk(settings)){
             bar(arm,center,stop-3.5,stop-1.5,-right+1,left-1,105,facing);
         }
         for(var stripe:arm.axis.route.profile().stripes()){
             if(Math.abs(stripe.offset())>=arm.axis.half()-.55)continue;
-            if(arm.axis.route.flow()!=Flow.BOTH&&stripe.at(arm.station)==113)continue;
+            int code=stripe.pattern().stream().filter(value->value!=0).findFirst().orElse(0);
+            if(arm.axis.route.flow()!=Flow.BOTH&&code==113)continue;
             V start=arm.point(center,stop,stripe.offset()*arm.sign);
-            surface.line(List.of(start,arm.axis.offset(arm.station+arm.sign*arm.reach,stripe.offset())),stripe.at(arm.station));
+            surface.line(List.of(start,arm.axis.offset(arm.station+arm.sign*arm.reach,stripe.offset())),code);
         }
         if(arm.turn!=Turn.SHARED){
             double separator=sign*(arm.axis.half()+(arm.extra>0?0:-settings.lane()));
             surface.line(List.of(arm.point(center,stop,separator),arm.point(center,Math.min(stop+6,arm.reach),separator)),125);
+        }
+        if(arm.inbound){
+            double inside=arm.axis.route.flow()==Flow.BOTH?0:1.5-arm.axis.half();
+            double outside=arm.axis.half()+(arm.turn==Turn.ISLAND?0:arm.extra);
+            surface.stopLine(arm.point(center,stop,sign*inside),
+                arm.point(center,stop,sign*Math.max(0,outside-1.5)),(facing+2)%4);
         }
     }
     private void bar(Arm arm,V center,double a,double b,double low,double high,int code,int rotation){

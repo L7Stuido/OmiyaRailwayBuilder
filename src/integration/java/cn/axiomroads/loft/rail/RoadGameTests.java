@@ -4,9 +4,14 @@ import cn.axiomroads.loft.road.*;
 import cn.axiomroads.loft.core.RailPath.V;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.neoforged.neoforge.gametest.*;
 import java.nio.file.Files;
@@ -16,6 +21,81 @@ import static cn.axiomroads.loft.road.RoadProject.*;
 @GameTestHolder("axiom_connected_loft")
 @PrefixGameTestTemplate(false)
 public class RoadGameTests {
+    @GameTest(template="empty",timeoutTicks=500,batch="roads59")
+    public static void roadsideFixtures(GameTestHelper h) {
+        var registry=BuiltInRegistries.BLOCK;
+        var bars=registry.get(ResourceLocation.parse("create:andesite_bars"));
+        var pole=registry.get(ResourceLocation.parse("yuushya:utility_pole"));
+        var lamp=registry.get(ResourceLocation.parse("yuushya:road_light"));
+        var facing=BlockStateProperties.HORIZONTAL_FACING;
+        h.assertTrue(bars!=Blocks.AIR,"missing Create bars");
+        boolean lights=lamp!=Blocks.AIR;
+        var template=new HashMap<BlockPos,BlockState>();
+        for(int z=0;z<12;z++){
+            for(int x=0;x<27;x++){
+                var surface=x<5||x>21?Blocks.SMOOTH_STONE.defaultBlockState():
+                    RoadTemplate.tile(false,false,x==13?113:x==5||x==21?125:0,0);
+                template.put(new BlockPos(x,0,z),surface);
+            }
+            for(int x:new int[]{4,22}){
+                if(z!=11||!lights){
+                    template.put(new BlockPos(x,1,z),bars.defaultBlockState());
+                    continue;
+                }
+                for(int y=1;y<=8;y++)template.put(new BlockPos(x,y,z),pole.defaultBlockState());
+                Direction support=x==4?Direction.WEST:Direction.EAST;
+                template.put(new BlockPos(x,9,z).relative(support.getOpposite()),lamp.defaultBlockState().setValue(facing,support));
+            }
+        }
+        var section=new RoadTemplate(template,27,12);
+        var world=h.getLevel();
+        var origin=h.absolutePos(new BlockPos(6200,128,8800));
+        for(int i=0;i<9;i++){
+            V start=new V(origin.getX()+i*220+.5,origin.getY(),origin.getZ()+.5);
+            double angle=i*Math.PI/4;
+            V end=start.add(new V(Math.cos(angle)*96,0,Math.sin(angle)*96));
+            var points=i==8?List.of(start,start.add(new V(45,0,20)),end):List.of(start,end);
+            var route=new Route(1,points,section.profile,Flow.BOTH,true,false,false,1);
+            var design=new Design(List.of(route),Map.of(),false,true,5);
+            var plan=RoadPlanner.plan(design);
+            h.assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+            var result=RoadTemplate.resolve(plan,design,Map.of(1,section));
+            int heads=0,rods=0,rails=0;
+            var axis=new RoadAxis(route);
+            for(var entry:result.entrySet()){
+                var pos=entry.getKey();
+                var state=entry.getValue();
+                if(lights&&state.is(lamp)){
+                    heads++;
+                    var support=pos.relative(state.getValue(facing));
+                    for(int n=1;n<=8;n++)
+                        h.assertTrue(result.getOrDefault(support.below(n),Blocks.AIR.defaultBlockState()).is(pole),"detached lamp "+pos);
+                    h.assertTrue(distance(axis,pos)<distance(axis,support),"outward lamp "+pos);
+                }
+                if(lights&&state.is(pole))rods++;
+                if(!state.is(bars))continue;
+                rails++;
+                int links=0;
+                for(Direction dir:Direction.Plane.HORIZONTAL){
+                    boolean next=result.getOrDefault(pos.relative(dir),Blocks.AIR.defaultBlockState()).is(bars);
+                    h.assertTrue(next==state.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(dir)),"bar connection "+pos+" "+state);
+                    if(next)links++;
+                }
+                h.assertTrue(links>0,"isolated bar "+pos);
+            }
+            int expected=lights?2*(int)((Math.round(axis.length())+1)/12):0;
+            h.assertTrue(heads==expected&&rods==heads*8,"duplicate or missing lights "+i+" "+heads+"/"+expected+" rods="+rods);
+            h.assertTrue(rails>=150,"missing rails "+rails);
+            if(i==1||i==8){
+                result.forEach((pos,state)->world.setBlock(pos,state,2));
+                result.forEach((pos,state)->h.assertTrue(world.getBlockState(pos)==state,"world changed "+pos));
+            }
+        }
+        h.succeed();
+    }
+    private static double distance(RoadAxis axis,BlockPos pos){
+        return axis.nearest(new V(pos.getX()+.5,pos.getY(),pos.getZ()+.5)).distance();
+    }
     private static Route road(int id,V center,Profile profile,V a,V b){
         return new Route(id,List.of(a.add(center),b.add(center)),profile,Flow.BOTH,false,false,false,0);
     }

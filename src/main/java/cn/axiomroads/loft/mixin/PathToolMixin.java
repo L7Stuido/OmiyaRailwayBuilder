@@ -97,8 +97,9 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
     @Inject(method="displayImguiOptions",at=@At("HEAD"))
     private void acl$clearPathHint(CallbackInfo ci) {
         if(imgui.moulberry92.ImGui.button("二维地图（全屏定线）"))acl$openMap();
-        if(imgui.moulberry92.ImGui.button("公路路网 · 编辑"))acl$openRoads();
+        if(imgui.moulberry92.ImGui.button(acl$roadMode&&acl$network.editing()?"返回二维公路图":"公路路网 · 编辑"))acl$openRoads();
         if(acl$roadMode){
+            if(acl$network.editing())imgui.moulberry92.ImGui.textWrapped(acl$network.editorLabel());
             if(acl$network.ready()&&imgui.moulberry92.ImGui.button("施工整个路网"))acl$network.paste(chunkedBlockRegion);
             if(imgui.moulberry92.ImGui.button("返回钢笔")){
                 acl$exitRoads();
@@ -246,6 +247,8 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
         if(acl$roadMode&&action==com.moulberry.axiom.UserAction.ENTER){
             acl$network.paste(chunkedBlockRegion);
             ci.setReturnValue(com.moulberry.axiom.UserAction.ActionResult.USED_STOP);
+        }else if(acl$roadMode&&acl$network.editing()){
+            ci.setReturnValue(acl$network.editorAction(action));
         }
     }
     @Inject(method="callAction",at=@At(value="INVOKE",target="Lcom/moulberry/axiom/tools/path/PathTool;pastePath()V"),cancellable=true)
@@ -265,6 +268,14 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
         if(!acl$rail)return;
         acl$error=acl$railClient().preview(gizmoList,curveType[0],looped,chunkedBlockRegion);
         acl$railClient().paste();ci.cancel();
+    }
+    @Inject(method="render",at=@At("HEAD"),cancellable=true)
+    private void acl$renderRoads(AxiomWorldRenderContext context,CallbackInfo ci) {
+        if(acl$roadMode&&acl$network.editing()){
+            com.moulberry.axiom.clipboard.Selection.render(context,false);
+            acl$network.drawEditor(context);
+            ci.cancel();
+        }
     }
     @Inject(method="render",at=@At("TAIL"))
     private void acl$renderRail(AxiomWorldRenderContext context,CallbackInfo ci) {

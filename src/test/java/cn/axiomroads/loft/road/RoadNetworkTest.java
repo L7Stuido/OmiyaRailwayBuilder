@@ -60,6 +60,46 @@ class RoadNetworkTest {
         assertTrue(at(result,0,-6).walk());
         assertFalse(at(result,0,6).walk());
     }
+    @Test void stopBarClosesTheInboundLanesAndKeepsCornersUnpainted(){
+        var dashes=List.of(0,0,0,125,125,125);
+        var profile=new Profile(17,5,5,false,List.of(new Stripe(-8,List.of(125)),new Stripe(-4,dashes),
+            new Stripe(0,List.of(113)),new Stripe(4,dashes),new Stripe(8,List.of(125))));
+        var roads=List.of(main().profile(profile,0),route(2,p(0,-64),p(0,64)).profile(profile,0));
+        for(boolean left:new boolean[]{false,true}){
+            var plan=RoadPlanner.plan(new Design(roads,Map.of(),left,true,5));
+            assertTrue(plan.issues().isEmpty());
+            assertEquals(32,plan.blocks().stream().filter(b->b.material()==118).count());
+            for(int side:new int[]{-1,1}){
+                int inbound=left?-side:side;
+                for(int i=0;i<=7;i++){
+                    Block stop=at(plan,inbound*i,side*17);
+                    assertEquals(118,stop.material());
+                    assertEquals(side==1?0:2,stop.rotation());
+                }
+                assertEquals(113,at(plan,0,side*18).material());
+                assertEquals(125,at(plan,inbound*4,side*18).material());
+                assertEquals(125,at(plan,inbound*8,side*16).material());
+                assertEquals(0,at(plan,inbound*8,side*15).material());
+            }
+            for(Block b:plan.blocks()){
+                if(Math.abs(b.x())<=15&&Math.abs(b.z())<=15)
+                    assertTrue(b.material()==0||b.material()==105,b.toString());
+            }
+        }
+    }
+    @Test void changingOnlyTheMiddlePointHeightRebuildsBothSlopes(){
+        var path=route(1,p(-40,0),p(0,0),p(40,0)).options(Flow.BOTH,true,false);
+        var design=new Design(List.of(path),Map.of(),false,true,5);
+        var raised=design.move(0,1,new V(.5,66.5,.5));
+        var plan=RoadPlanner.plan(raised);
+        assertTrue(plan.issues().isEmpty());
+        assertEquals(133,at(plan,0,0).top());
+        for(int side:new int[]{-1,1}){
+            assertEquals(128,at(plan,side*40,0).top());
+            assertTrue(at(plan,side*20,0).top()>128&&at(plan,side*20,0).top()<133);
+        }
+        assertEquals(64,design.roads().getFirst().points().get(1).y());
+    }
     @Test void diagonal(){
         for(int angle:new int[]{35,55,70,90}){
             double r=Math.toRadians(angle);

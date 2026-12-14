@@ -5,6 +5,8 @@ import cn.axiomroads.loft.core.RailMapGeometry.View;
 import cn.axiomroads.loft.rail.RoadMapScreen;
 import com.moulberry.axiom.AsyncChunkProvider;
 import com.moulberry.axiom.ClientEvents;
+import com.moulberry.axiom.UserAction;
+import com.moulberry.axiom.render.AxiomWorldRenderContext;
 import com.moulberry.axiom.clipboard.Clipboard;
 import com.moulberry.axiom.mask.MaskContext;
 import com.moulberry.axiom.mask.MaskManager;
@@ -37,18 +39,33 @@ public final class RoadClient {
     public int index,point=-1,slot=1;
     public String message="";
     private RoadPlacement placement;
+    private RoadPreviewEditor editor;
     private int requestId;
     private long pendingUntil;
     private BooleanSupplier keepExisting;
     private boolean keep;
 
     public boolean valid(){return level!=null&&level==Minecraft.getInstance().level;}
+    public void remember(Design previous){
+        if(previous.roads().isEmpty())return;
+        undo.push(previous);
+        while(undo.size()>96)undo.removeLast();
+        redo.clear();
+    }
+    public boolean editing(){return editor!=null&&valid();}
+    public void drawEditor(AxiomWorldRenderContext context){
+        editor.render(context,pendingUntil==0);
+    }
+    public UserAction.ActionResult editorAction(UserAction action){
+        return editor.action(action,pendingUntil==0);
+    }
+    public String editorLabel(){return editor.label();}
     public boolean ready(){
         if(pendingUntil!=0 && System.nanoTime()>=pendingUntil){
             cancelRequest();
             message="远处区块读取超时，可按 Enter 重试";
         }
-        return valid() && placement!=null && pendingUntil==0;
+        return valid() && placement!=null && pendingUntil==0 && (editor==null||editor.canSubmit());
     }
     private void cancelRequest(){
         requestId++;
@@ -63,6 +80,11 @@ public final class RoadClient {
     }
     public void clear(ChunkedBlockRegion region){
         cancelRequest();
+        if(editor!=null)editor.close();
+        editor=null;
+        invalidate(region);
+    }
+    void invalidate(ChunkedBlockRegion region){
         placement=null;
         region.clear();
         region.dirtyAll();
@@ -99,7 +121,11 @@ public final class RoadClient {
     }
     public void preview(Plan plan,ChunkedBlockRegion region){
         if(!valid()||!plan.issues().isEmpty())throw new IllegalArgumentException("请先处理地图中的冲突");
-        var blocks=RoadTemplate.resolve(plan,design,templates);
+        applyPreview(plan,design,region);
+        editor=new RoadPreviewEditor(this,region);
+    }
+    void applyPreview(Plan plan,Design snapshot,ChunkedBlockRegion region){
+        var blocks=RoadTemplate.resolve(plan,snapshot,templates);
         placement=RoadPlacement.preview(level,blocks,keep,allowed(new MaskContext(level)));
         render(region);
         int remote=blocks.size()-placement.expected().size();
@@ -117,7 +143,7 @@ public final class RoadClient {
     public void paste(ChunkedBlockRegion region){
         try{
             if(!ready()){
-                if(pendingUntil==0)message="请重新生成公路预览";
+                if(pendingUntil==0&&editor==null)message="请重新生成公路预览";
                 return;
             }
             verifyKeepSetting();

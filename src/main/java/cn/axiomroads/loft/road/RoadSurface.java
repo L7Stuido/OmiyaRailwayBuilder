@@ -123,6 +123,26 @@ final class RoadSurface {
         paint.add(()->polygon(polygon,(x,z)->mark(x,z,polygon.getFirst().y(),code,facing)));
     }
     private record Dot(int x,int z,double y){}
+    // A KRoads 118 stripe fills the half opposite its facing. At a stair step
+    // turn the inner tile so the two halves touch across their shared edge.
+    void stopLine(V start,V end,int inward){
+        var dots=new ArrayList<Dot>();
+        GridLine.trace(new GridLine.Point(start.x(),0,start.z()),new GridLine.Point(end.x(),0,end.z()),
+            c->dots.add(new Dot(c.x(),c.z(),start.y())));
+        paint.add(()->{
+            for(int i=0;i<dots.size();i++){
+                Dot p=dots.get(i);
+                int before=i==0?-1:direction(p,dots.get(i-1)).ordinal();
+                int after=i+1==dots.size()?-1:direction(p,dots.get(i+1)).ordinal();
+                int facing=inward;
+                if(before==inward||after==inward){
+                    int other=before==inward?after:before;
+                    facing=((other<0?inward:other)+2)%4;
+                }
+                mark(p.x,p.z,p.y,118,facing);
+            }
+        });
+    }
     private record Endpoint(int x,int z,int y,int code){}
     private final Map<Endpoint,List<Dot>> ends=new HashMap<>();
 

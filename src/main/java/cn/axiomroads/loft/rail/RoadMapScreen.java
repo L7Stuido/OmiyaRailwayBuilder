@@ -29,6 +29,7 @@ public final class RoadMapScreen extends Screen {
     private float uiScale;
     private double pointerX,pointerY;
     private int stripeIndex;
+    private String heightInput;
     private List<RoadAxis> axes=List.of();
     private Key selected;
     private boolean dragging;
@@ -74,18 +75,12 @@ public final class RoadMapScreen extends Screen {
         else edit(list);
         if(prev==null)update();
     }
-    private void remember(Design design){
-        if(design.roads().isEmpty())return;
-        client.undo.push(design);
-        while(client.undo.size()>96)client.undo.removeLast();
-        client.redo.clear();
-    }
     private void edit(List<Route> list){
         var d=client.design;
         change(new Design(list,d.options(),d.leftHand(),d.halves(),d.clearance()));
     }
     private void change(Design design){
-        if(!dragging)remember(client.design);
+        if(!dragging)client.remember(client.design);
         client.design=design;
         update();
     }
@@ -222,11 +217,47 @@ public final class RoadMapScreen extends Screen {
         number(g,"横距",Math.round(line.offset()*10)/10.0,
             ()->stripe(line.offset()-.5,line.pattern()),()->stripe(line.offset()+.5,line.pattern()));
     }
-    private void adjustHeight(double amount){
-        var points=new ArrayList<>(active().points());
-        if(points.isEmpty())return;
-        int i=client.point<0?points.size()-1:client.point;
-        move(i,points.get(i).add(new V(0,amount,0)));
+    private void setHeight(double y){
+        if(active().existing()||client.point<0)return;
+        V point=active().points().get(client.point);
+        if(point.y()!=y)move(client.point,new V(point.x(),y,point.z()));
+    }
+    private void adjustHeight(int steps){
+        if(active().existing()||client.point<0)return;
+        double step=client.design.halves()?.5:1;
+        double current=active().points().get(client.point).y()/step;
+        setHeight((steps>0?Math.floor(current)+1:Math.ceil(current)-1)*step);
+    }
+    private boolean commitHeight(){
+        if(heightInput==null)return true;
+        if(!heightInput.isEmpty()){
+            try{
+                double y=Double.parseDouble(heightInput);
+                double grid=client.design.halves()?y*2:y;
+                if(grid!=Math.rint(grid))throw new NumberFormatException();
+                setHeight(y);
+            }catch(NumberFormatException ex){
+                status=client.design.halves()?"顶高请输入整数或半格，例如 -59.5":"整格坡道请输入整数";
+                return false;
+            }
+        }
+        heightInput=null;
+        return true;
+    }
+    private void pointControls(GuiGraphics g,Route route){
+        var points=route.points();
+        if(client.point<0)return;
+        pair(g,"< 上一点",ACTION,client.point>0?()->client.point--:null,
+            "下一点 >",ACTION,client.point+1<points.size()?()->client.point++:null);
+        double y=points.get(client.point).y();
+        String value=String.valueOf(Math.round(y*100)/100.0);
+        String label="P"+(client.point+1)+" Y";
+        g.drawString(font,label,4,row+3,0xffffbf73,false);
+        control(g,"−",44,row,14,ACTION,route.existing()?null:()->adjustHeight(-1));
+        if(heightInput!=null)value=heightInput+"|";
+        control(g,value,60,row,39,heightInput==null?0xff263751:PRIMARY,route.existing()?null:()->heightInput="");
+        control(g,"+",SIDEBAR-17,row,14,ACTION,route.existing()?null:()->adjustHeight(1));
+        row+=ROW;
     }
     private void move(int index,V next){
         try{
@@ -288,16 +319,13 @@ public final class RoadMapScreen extends Screen {
             pair(g,"+ 新建",ACTION,()->addRoad(null),"删除路线",DELETE,multiple||!empty?this::deleteRoad:null);
             pair(g,"定位",ACTION,empty?null:()->center(a.points().get(Math.max(0,client.point))),
                 "删除点",DELETE,client.point<0||a.existing()?null:this::deletePoint);
-            if(!empty){
-                var v=a.points().get(Math.max(0,client.point));
-                number(g,"顶高",Math.round(v.y()*100)/100.0,a.existing()?null:()->adjustHeight(-.5),a.existing()?null:()->adjustHeight(.5));
-            }
+            if(!empty)pointControls(g,a);
             choice(g,"车流  "+FLOWS[a.flow().ordinal()],()->replace(a.options(Flow.values()[(a.flow().ordinal()+1)%3],a.curve(),a.highway())));
             pair(g,a.curve()?"平滑曲线":"折线",CHOICE,()->replace(a.options(a.flow(),!a.curve(),a.highway())),
                 a.highway()?"快速路":"普通路",CHOICE,()->replace(a.options(a.flow(),a.curve(),!a.highway())));
             button(g,a.existing()?"转为新建道路":"沿选点勘测既有路",ACTION,a.points().size()<2?null:()->{
                 var result=a.existing()?new Route(a.id(),a.points(),p,a.flow(),false,a.highway(),false,0):RoadSurvey.scan(minecraft.level,a);
-                client.point=-1;
+                client.point=0;
                 replace(result);
             });
             head(g,"道路断面",0xff7bdbc0);
@@ -439,7 +467,10 @@ public final class RoadMapScreen extends Screen {
                 boolean picked=route==active()&&i==client.point;
                 int radius=Math.max(1,Math.round(3*uiScale));
                 g.fill(x-radius,y-radius,x+radius+1,y+radius+1,picked?0xffffaa44:0xff62c8e0);
-                if(route==active())mapLabel(g,"P"+(i+1),x+radius+2,y-(int)(4*uiScale),0xfff0f0f0);
+                if(route==active()){
+                    String label="P"+(i+1)+(picked?"  Y "+Math.round(p.y()*100)/100.0:"");
+                    mapLabel(g,label,x+radius+2,y-(int)(4*uiScale),picked?0xffffbf73:0xfff0f0f0);
+                }
             }
         }
         if(plan==null)return;
@@ -484,7 +515,8 @@ public final class RoadMapScreen extends Screen {
         g.fill(left,0,right,15,0xe5141c25);
         g.drawString(font,font.plainSubstrByWidth(status,right-left-8),left+4,4,0xfff6da99,false);
         g.fill(left,uiHeight-16,right,uiHeight,0xe5141c25);
-        String hint="左键绘制   右键分支 / 路口   Shift 右拖点   中键平移   Ctrl+Z 撤销";
+        String hint=heightInput!=null?"输入路面顶高 Y   Enter 确认   Esc 取消":
+            "左键绘制 / 选点   PgUp / PgDn 调高   右键分支 / 路口   Shift 右拖点   中键平移   Ctrl+Z 撤销";
         g.drawString(font,font.plainSubstrByWidth(hint,right-left-8),left+4,uiHeight-12,0xffc3d4e8,false);
         g.pose().popPose();
     }
@@ -537,6 +569,7 @@ public final class RoadMapScreen extends Screen {
     }
     @Override public boolean mouseClicked(double x,double y,int button){
         try{
+            if(!commitHeight())return true;
             if(x<panel){
                 double px=x/uiScale,py=y/uiScale;
                 for(var c:controls.reversed()){
@@ -572,7 +605,7 @@ public final class RoadMapScreen extends Screen {
                 }
                 selected=null;
                 scroll=0;
-            }else if(hit!=null&&!hasAltDown()&&(hit.index==client.index||!active().points().isEmpty()&&client.point!=active().points().size()-1)){
+            }else if(hit!=null&&!hasAltDown()&&(hasControlDown()||hit.index==client.index||!active().points().isEmpty()&&client.point!=active().points().size()-1)){
                 select(hit.index);
                 client.point=hit.point;
             }else drawPoint(pos);
@@ -588,7 +621,7 @@ public final class RoadMapScreen extends Screen {
         return true;
     }
     @Override public boolean mouseReleased(double x,double y,int button){
-        if(dragging){dragging=false;remember(original);}
+        if(dragging){dragging=false;client.remember(original);}
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
@@ -596,7 +629,24 @@ public final class RoadMapScreen extends Screen {
         else client.view=client.view.zoom(vertical,x-panel,y,width-panel,height);
         return true;
     }
+    @Override public boolean charTyped(char ch,int mods){
+        if(heightInput==null)return super.charTyped(ch,mods);
+        if(heightInput.length()<7&&(ch>='0'&&ch<='9'||ch=='-'&&heightInput.isEmpty()||ch=='.'&&!heightInput.contains(".")))
+            heightInput+=ch;
+        return true;
+    }
     @Override public boolean keyPressed(int key,int scan,int mods){
+        if(heightInput!=null){
+            if(key==256)heightInput=null;
+            else if(key==257||key==335)commitHeight();
+            else if(key==259&&!heightInput.isEmpty())heightInput=heightInput.substring(0,heightInput.length()-1);
+            else if(key==261||hasControlDown()&&key==65)heightInput="";
+            return true;
+        }
+        if((key==266||key==267)&&selected==null&&!dragging){
+            adjustHeight(key==266?1:-1);
+            return true;
+        }
         if(hasControlDown()&&key==90){history(hasShiftDown());return true;}
         if(hasControlDown()&&key==89){history(true);return true;}
         if(hasControlDown()&&key==83){save();return true;}

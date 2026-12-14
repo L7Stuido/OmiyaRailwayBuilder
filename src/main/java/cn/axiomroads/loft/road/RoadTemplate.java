@@ -15,6 +15,7 @@ public final class RoadTemplate {
     public final Profile profile;
     private final int min,base,period;
     private final Map<Long,List<Map.Entry<BlockPos,BlockState>>> slices=new HashMap<>();
+    private final Roadside roadside;
     public final Map<BlockPos,BlockState> source;
 
     public RoadTemplate(Map<BlockPos,BlockState> data,int width,int depth){
@@ -24,7 +25,6 @@ public final class RoadTemplate {
         var rows=new TreeMap<Integer,Set<Integer>>();
         for(var entry:data.entrySet()){
             BlockPos p=entry.getKey();
-            slices.computeIfAbsent(key(p.getX(),p.getZ()),ignored->new ArrayList<>()).add(entry);
             if(code(entry.getValue(),true)>=0)
                 rows.computeIfAbsent(p.getY(),ignored->new TreeSet<>()).add(p.getX());
         }
@@ -53,6 +53,12 @@ public final class RoadTemplate {
             if(pattern.stream().anyMatch(v->v!=0))lines.add(new Stripe(x-(min+end)*.5,pattern));
         }
         profile=new Profile(end-min+1,min,width-end-1,concrete,lines);
+        roadside=new Roadside(min,end,base,period);
+        for(var entry:source.entrySet()){
+            BlockPos p=entry.getKey();
+            if(roadside.capture(p,entry.getValue(),source))continue;
+            slices.computeIfAbsent(key(p.getX(),p.getZ()),ignored->new ArrayList<>()).add(entry);
+        }
     }
     int depth(){return period;}
     static String id(BlockState state){return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();}
@@ -108,6 +114,7 @@ public final class RoadTemplate {
         var routes=new HashMap<Integer,Route>();
         for(Route r:design.roads())routes.put(r.id(),r);
         var states=new LinkedHashMap<BlockPos,BlockState>();
+        var verges=new HashMap<Integer,Map<Long,Block>>();
         var crossings=new HashSet<Long>();
         for(Block b:plan.blocks())if(b.material()==105){
             for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)crossings.add(key(b.x()+dx,b.z()+dz));
@@ -127,9 +134,20 @@ public final class RoadTemplate {
             }else{
                 states.put(pos,tile(r.profile().concrete(),b.half(),b.material(),b.rotation()));
             }
-            if(template!=null)template.decorate(b,states,crossing,r.profile());
+            if(template!=null){
+                template.decorate(b,states,crossing,r.profile());
+                if(b.walk()&&!b.modified()&&!crossing&&!template.roadside.isEmpty()){
+                    verges.computeIfAbsent(b.road(),ignored->new HashMap<>()).put(pos.asLong(),b);
+                }
+            }
             if(states.size()>2_000_000)throw new IllegalArgumentException("超过 Axiom 放样容量，请分段施工");
         }
+        for(var route:design.roads()){
+            var verge=verges.get(route.id());
+            if(verge!=null)templates.get(route.template()).roadside.place(new RoadAxis(route),verge,states);
+        }
+        Roadside.connectBars(states);
+        if(states.size()>2_000_000)throw new IllegalArgumentException("超过 Axiom 放样容量，请分段施工");
         return states;
     }
 }
