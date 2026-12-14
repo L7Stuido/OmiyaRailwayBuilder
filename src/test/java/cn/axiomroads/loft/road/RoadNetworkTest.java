@@ -16,6 +16,33 @@ class RoadNetworkTest {
         return plan.blocks().stream().filter(b->b.x()==x&&b.z()==z).findFirst().orElseThrow(()->new AssertionError("hole "+x+","+z));
     }
     static Route main(){return route(1,p(-80,0),p(80,0));}
+    @Test void renumberAndDeletePreserveJunctionsOnSurvivingRoads(){
+        var original=new Design(List.of(route(3,p(-60,0),p(60,0)),route(4,p(0,0),p(0,50)),
+            route(5,p(30,-40),p(30,40))),Map.of(
+                new Key(3,4,0),Settings.defaults(),
+                new Key(3,5,2),new Settings(Join.CROSS,6,18,22,3,false,
+                    Map.of(new ArmKey(5,-1),Turn.ISLAND,new ArmKey(3,1),Turn.RESERVED))),
+            true,false,6.5);
+        var restored=original.renumber();
+        assertEquals(List.of(1,2,3),restored.roads().stream().map(Route::id).toList());
+        assertEquals(Turn.ISLAND,restored.options().get(new Key(1,3,2)).turn(new ArmKey(3,-1)));
+        var edited=restored.deleteRoad(1);
+        assertEquals(original.roads().getLast().points(),edited.roads().getLast().points());
+        assertEquals(Map.of(new Key(1,2,2),new Settings(Join.CROSS,6,18,22,3,false,
+            Map.of(new ArmKey(2,-1),Turn.ISLAND,new ArmKey(1,1),Turn.RESERVED))),edited.options());
+        assertEquals(2,restored.options().size());
+        assertEquals(3,original.roads().getFirst().id());
+        assertEquals(1,edited.deleteRoad(0).roads().getFirst().id());
+    }
+    @Test void deletingLastRoadStartsAnEditableRouteOneWithTheSameTemplate(){
+        var profile=Profile.standard(7,1,true);
+        var last=new Route(4,List.of(p(1,2),p(4,6)),profile,Flow.FORWARD,false,true,true,3);
+        var original=new Design(List.of(last),Map.of(),true,false,6.5);
+        var reset=original.deleteRoad(0);
+        var first=new Route(1,List.of(),profile,Flow.BOTH,true,false,false,3);
+        assertEquals(new Design(List.of(first),Map.of(),true,false,6.5),reset);
+        assertEquals(List.of(last),original.roads());
+    }
     @Test void crossAndWalk(){
         var result=build(main(),route(2,p(0,-64),p(0,64)));
         assertTrue(result.issues().isEmpty(),result.issues().toString());

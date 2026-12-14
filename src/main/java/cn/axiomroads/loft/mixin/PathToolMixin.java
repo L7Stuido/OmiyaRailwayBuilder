@@ -54,10 +54,17 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
         acl$enabled=false;
         acl$roadMode=true;
         extrudedGizmo=null;
-        mc.tell(()->acl$network.open(chunkedBlockRegion,keepExisting));
+        acl$network.clear(chunkedBlockRegion);
+        mc.tell(()->{
+            if(acl$roadMode)acl$network.open(chunkedBlockRegion,()->keepExisting);
+        });
+    }
+    @Unique private void acl$exitRoads() {
+        if(acl$roadMode)acl$network.clear(chunkedBlockRegion);
+        acl$roadMode=false;
     }
     @Override public void acl$openMap() {
-        acl$roadMode=false;
+        acl$exitRoads();
         var mc=net.minecraft.client.Minecraft.getInstance();if(mc.level==null||mc.player==null)return;
         if(acl$mapConnection!=mc.getConnection()){acl$mapConnection=mc.getConnection();acl$mapDraft=null;acl$mapOriginal=null;}
         acl$rail=true;acl$enabled=false;shape[0]=2;extrudedGizmo=null;
@@ -79,8 +86,7 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
 
     @Inject(method="reset",at=@At("TAIL"))
     private void acl$clearPathPreview(CallbackInfo ci) {
-        if(acl$roadMode)acl$network.clear(chunkedBlockRegion);
-        acl$roadMode=false;
+        acl$exitRoads();
         // Axiom reset clears points/configs/cutout, but leaves the pending extruded point.
         extrudedGizmo=null;
         chunkedBlockRegion.dirtyAll();
@@ -93,10 +99,9 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
         if(imgui.moulberry92.ImGui.button("二维地图（全屏定线）"))acl$openMap();
         if(imgui.moulberry92.ImGui.button("公路路网 · 编辑"))acl$openRoads();
         if(acl$roadMode){
-            if(acl$network.ready()&&imgui.moulberry92.ImGui.button("施工整个路网"))acl$network.paste(chunkedBlockRegion,keepExisting);
+            if(acl$network.ready()&&imgui.moulberry92.ImGui.button("施工整个路网"))acl$network.paste(chunkedBlockRegion);
             if(imgui.moulberry92.ImGui.button("返回钢笔")){
-                acl$roadMode=false;
-                acl$network.clear(chunkedBlockRegion);
+                acl$exitRoads();
                 recalculate=true;
             }
             imgui.moulberry92.ImGui.textWrapped(acl$network.message);
@@ -114,7 +119,7 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
         int[] selection = {acl$rail ? choices.length+1 : acl$enabled && shape[0] == 2 ? choices.length : shape[0]};
         boolean changed = ImGuiHelper.combo(label, selection, extended);
         if (changed) {
-            acl$roadMode=false;
+            acl$exitRoads();
             acl$enabled = selection[0] == choices.length;
             acl$rail = selection[0] == choices.length+1;
             shape[0] = acl$enabled || acl$rail ? 2 : selection[0];
@@ -204,7 +209,7 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
 
     @Inject(method = "loadSettings", at = @At("TAIL"))
     private void acl$load(CompoundTag tag, CallbackInfo ci) {
-        acl$roadMode=false;
+        acl$exitRoads();
         acl$rail=tag.getBoolean("ConnectedLoftRail");
         if(acl$rail)acl$railClient().load(tag);
         acl$enabled = tag.getBoolean("ConnectedLoft");
@@ -221,7 +226,7 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
 
     @Inject(method = "restore", at = @At("TAIL"))
     private void acl$restore(CallbackInfo ci) {
-        acl$roadMode=false;
+        acl$exitRoads();
         acl$rail=false;
         LoftOptions options=LoftOptions.decodeShape(shape[0]);
         acl$enabled=options.enabled(); acl$roads=options.roads(); acl$halves=options.halves();
@@ -239,7 +244,7 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
     @Inject(method="callAction",at=@At("HEAD"),cancellable=true)
     private void acl$roadAction(com.moulberry.axiom.UserAction action,Object value,org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<com.moulberry.axiom.UserAction.ActionResult> ci) {
         if(acl$roadMode&&action==com.moulberry.axiom.UserAction.ENTER){
-            acl$network.paste(chunkedBlockRegion,keepExisting);
+            acl$network.paste(chunkedBlockRegion);
             ci.setReturnValue(com.moulberry.axiom.UserAction.ActionResult.USED_STOP);
         }
     }
@@ -253,7 +258,7 @@ public abstract class PathToolMixin implements cn.axiomroads.loft.rail.RailMapAc
     @Inject(method="pastePath",at=@At("HEAD"),cancellable=true)
     private void acl$pasteRail(CallbackInfo ci) {
         if(acl$roadMode){
-            acl$network.paste(chunkedBlockRegion,keepExisting);
+            acl$network.paste(chunkedBlockRegion);
             ci.cancel();
             return;
         }

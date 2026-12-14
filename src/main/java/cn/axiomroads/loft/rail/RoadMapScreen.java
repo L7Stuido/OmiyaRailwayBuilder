@@ -23,7 +23,11 @@ public final class RoadMapScreen extends Screen {
     private Future<?> job;
     private Plan plan;
     private String status="";
-    private int panel,scroll,contentHeight,row,armIndex;
+    private static final int SIDEBAR=118, HEADER=20, ROW=16, BUTTON=14;
+    private static final int ACTION=0xff214573, CHOICE=0xff1c304e, PRIMARY=0xff12634e, DELETE=0xff643741;
+    private int panel,uiHeight,scroll,contentHeight,row,armIndex,clipTop;
+    private float uiScale;
+    private double pointerX,pointerY;
     private int stripeIndex;
     private List<RoadAxis> axes=List.of();
     private Key selected;
@@ -31,7 +35,11 @@ public final class RoadMapScreen extends Screen {
     private Design original;
     private int revision;
     private final List<Control> controls=new ArrayList<>();
-    private record Control(int x,int y,int w,Runnable action){}
+    private record Control(int x,int top,int w,int bottom,Runnable action){
+        boolean contains(double px,double py){
+            return px>=x&&px<x+w&&py>=top&&py<bottom;
+        }
+    }
     private record Pick(int index,int point){}
     private static final String[] KINDS={"自动","平交","汇入","分流","分层","断开","接续"};
     private static final String[] TURNS={"直右共用","原道专用","外扩转向","独立带岛"};
@@ -43,7 +51,11 @@ public final class RoadMapScreen extends Screen {
         this.region=region;
     }
     @Override protected void init(){
-        panel=Math.min(178,width/2);
+        // Match Axiom's ~236 physical pixels, even at Minecraft GUI scale 4.
+        uiScale=(float)Math.min(1,2/minecraft.getWindow().getGuiScale());
+        panel=(int)Math.ceil(SIDEBAR*uiScale);
+        uiHeight=(int)(height/uiScale);
+        controls.clear();
         if(client.view==null)client.view=new View(minecraft.player.getX(),minecraft.player.getZ(),3);
         if(client.design.roads().isEmpty())addRoad(null);
         else update();
@@ -51,7 +63,7 @@ public final class RoadMapScreen extends Screen {
     private Route active(){return client.design.roads().get(client.index);}
     private void addRoad(V start){
         var list=new ArrayList<>(client.design.roads());
-        int id=list.stream().mapToInt(Route::id).max().orElse(0)+1;
+        int id=list.size()+1;
         Route prev=list.isEmpty()?null:active();
         var profile=prev==null?Profile.standard(11,2,false):prev.profile();
         list.add(new Route(id,start==null?List.of():List.of(start),profile,Flow.BOTH,true,false,false,prev==null?0:prev.template()));
@@ -97,15 +109,8 @@ public final class RoadMapScreen extends Screen {
         scroll=0;
     }
     private void deleteRoad(){
-        var list=new ArrayList<>(client.design.roads());
-        int id=active().id();
-        if(list.size()==1)list.set(0,new Route(id,List.of(),active().profile(),Flow.BOTH,true,false,false,active().template()));
-        else list.remove(client.index);
-        var d=client.design;
-        var settings=new HashMap<>(d.options());
-        settings.keySet().removeIf(k->k.first()==id||k.second()==id);
-        change(new Design(list,settings,d.leftHand(),d.halves(),d.clearance()));
-        select(0);
+        change(client.design.deleteRoad(client.index));
+        select(Math.max(0,client.index-1));
     }
     private void update(){
         if(job!=null)job.cancel(true);
@@ -205,17 +210,17 @@ public final class RoadMapScreen extends Screen {
     private void stripeControls(GuiGraphics g,Profile profile){
         var stripes=profile.stripes();
         stripeIndex=stripes.isEmpty()?0:Math.floorMod(stripeIndex,stripes.size());
-        pair(g,"增加标线",this::addStripe,"删除标线",()->stripe(0,null));
+        pair(g,"加标线",ACTION,this::addStripe,"删标线",DELETE,stripes.isEmpty()?null:()->stripe(0,null));
         if(stripes.isEmpty())return;
         Stripe line=stripes.get(stripeIndex);
         int code=line.pattern().stream().filter(v->v!=0).findFirst().orElse(125);
         var names=List.of("白实线","白虚线","单黄线","双黄线","双白线");
         var patterns=List.of(List.of(125),List.of(125,125,125,0,0),List.of(126),List.of(113),List.of(112));
         int type=switch(code){case 126->2;case 113->3;case 112->4;default->line.pattern().contains(0)?1:0;};
-        pair(g,"标线 "+(stripeIndex+1),()->stripeIndex++,names.get(type),
+        pair(g,"标线 "+(stripeIndex+1),CHOICE,stripes.size()==1?null:()->stripeIndex++,names.get(type),CHOICE,
             ()->stripe(line.offset(),patterns.get((type+1)%patterns.size())));
-        number(g,"横距 "+String.format(Locale.ROOT,"%.1f",line.offset()),()->stripe(line.offset()-.5,line.pattern()),
-            ()->stripe(line.offset()+.5,line.pattern()));
+        number(g,"横距",Math.round(line.offset()*10)/10.0,
+            ()->stripe(line.offset()-.5,line.pattern()),()->stripe(line.offset()+.5,line.pattern()));
     }
     private void adjustHeight(double amount){
         var points=new ArrayList<>(active().points());
@@ -248,93 +253,127 @@ public final class RoadMapScreen extends Screen {
     }
     private void junction(GuiGraphics g,Node node){
         Settings s=node.settings();
-        head(g,"路口  ·  "+KINDS[node.kind().ordinal()],0xff493a2b);
-        button(g,"连接方式  "+KINDS[s.kind().ordinal()],()->settings(new Settings(
+        head(g,"路口  ·  "+KINDS[node.kind().ordinal()],0xffffc174);
+        choice(g,"连接  "+KINDS[s.kind().ordinal()],()->settings(new Settings(
             Join.values()[(s.kind().ordinal()+1)%Join.values().length],s.radius(),s.parallel(),s.taper(),s.lane(),s.crossing(),s.turns())));
         if(!node.arms().isEmpty()){
             var arm=node.arms().get(armIndex%node.arms().size());
-            button(g,"进口  路 "+arm.road()+(arm.direction()<0?" 起点侧":" 终点侧"),()->armIndex++);
-            button(g,(client.design.leftHand()?"左转  ":"右转  ")+TURNS[s.turn(arm).ordinal()],()->{
+            choice(g,"进口  路 "+arm.road()+(arm.direction()<0?" 起点侧":" 终点侧"),()->armIndex++);
+            choice(g,(client.design.leftHand()?"左转  ":"右转  ")+TURNS[s.turn(arm).ordinal()],()->{
                 var turns=new HashMap<>(s.turns());
                 turns.put(arm,Turn.values()[(s.turn(arm).ordinal()+1)%Turn.values().length]);
                 settings(new Settings(s.kind(),s.radius(),s.parallel(),s.taper(),s.lane(),s.crossing(),turns));
             });
         }
-        button(g,"斑马线  "+(s.crossing()?"开":"关"),()->settings(new Settings(s.kind(),s.radius(),s.parallel(),s.taper(),s.lane(),!s.crossing(),s.turns())));
-        number(g,"圆角 "+(int)s.radius(),()->adjust(s,-1,0,0,0),()->adjust(s,1,0,0,0));
-        number(g,"车道宽 "+s.lane(),()->adjust(s,0,0,0,-1),()->adjust(s,0,0,0,1));
-        number(g,"平行段 "+s.parallel(),()->adjust(s,0,-2,0,0),()->adjust(s,0,2,0,0));
-        number(g,"渐变段 "+s.taper(),()->adjust(s,0,0,-2,0),()->adjust(s,0,0,2,0));
-        button(g,"返回道路",()->{selected=null;scroll=0;});
+        choice(g,"斑马线  "+(s.crossing()?"开":"关"),()->settings(new Settings(s.kind(),s.radius(),s.parallel(),s.taper(),s.lane(),!s.crossing(),s.turns())));
+        number(g,"圆角",(int)s.radius(),s.radius()<=1?null:()->adjust(s,-1,0,0,0),s.radius()>=64?null:()->adjust(s,1,0,0,0));
+        number(g,"车道宽",s.lane(),s.lane()<=2?null:()->adjust(s,0,0,0,-1),s.lane()>=16?null:()->adjust(s,0,0,0,1));
+        number(g,"平行段",s.parallel(),s.parallel()<=2?null:()->adjust(s,0,-2,0,0),()->adjust(s,0,2,0,0));
+        number(g,"渐变段",s.taper(),s.taper()<=2?null:()->adjust(s,0,0,-2,0),()->adjust(s,0,0,2,0));
+        button(g,"返回道路",ACTION,()->{selected=null;scroll=0;});
     }
     private void sidebar(GuiGraphics g){
         var d=client.design;
         Route a=active();
         var p=a.profile();
-        row=32-scroll;
+        row=HEADER-scroll;
         var node=plan==null?null:plan.nodes().stream().filter(n->n.key().equals(selected)).findFirst().orElse(null);
         if(node!=null)junction(g,node);
         else if(selected==null||plan!=null){
-            head(g,"路线 "+a.id()+"  ·  "+a.points().size()+" 点"+(a.existing()?"  既有路":""),0xff2c4356);
-            pair(g,"上一条",()->select(client.index-1),"下一条",()->select(client.index+1));
-            pair(g,"＋ 新建",()->addRoad(null),"删除路线",this::deleteRoad);
-            pair(g,"删除点",this::deletePoint,"定位",()->{
-                if(!a.points().isEmpty())center(a.points().get(Math.max(0,client.point)));
-            });
-            if(!a.points().isEmpty()){
+            boolean multiple=d.roads().size()>1;
+            boolean empty=a.points().isEmpty();
+            head(g,(a.existing()?"既有路 ":"路线 ")+a.id()+"/"+d.roads().size()+" · "+a.points().size()+" 点",0xff79bcff);
+            pair(g,"< 上一条",ACTION,multiple?()->select(client.index-1):null,
+                "下一条 >",ACTION,multiple?()->select(client.index+1):null);
+            pair(g,"+ 新建",ACTION,()->addRoad(null),"删除路线",DELETE,multiple||!empty?this::deleteRoad:null);
+            pair(g,"定位",ACTION,empty?null:()->center(a.points().get(Math.max(0,client.point))),
+                "删除点",DELETE,client.point<0||a.existing()?null:this::deletePoint);
+            if(!empty){
                 var v=a.points().get(Math.max(0,client.point));
-                number(g,"顶高 "+v.y(),()->adjustHeight(-.5),()->adjustHeight(.5));
+                number(g,"顶高",Math.round(v.y()*100)/100.0,a.existing()?null:()->adjustHeight(-.5),a.existing()?null:()->adjustHeight(.5));
             }
-            button(g,"车流  "+FLOWS[a.flow().ordinal()],()->replace(a.options(Flow.values()[(a.flow().ordinal()+1)%3],a.curve(),a.highway())));
-            pair(g,a.curve()?"平滑曲线":"折线",()->replace(a.options(a.flow(),!a.curve(),a.highway())),
-                a.highway()?"快速路":"普通路",()->replace(a.options(a.flow(),a.curve(),!a.highway())));
-            button(g,a.existing()?"转为新建道路":"沿选点勘测既有路",()->{
+            choice(g,"车流  "+FLOWS[a.flow().ordinal()],()->replace(a.options(Flow.values()[(a.flow().ordinal()+1)%3],a.curve(),a.highway())));
+            pair(g,a.curve()?"平滑曲线":"折线",CHOICE,()->replace(a.options(a.flow(),!a.curve(),a.highway())),
+                a.highway()?"快速路":"普通路",CHOICE,()->replace(a.options(a.flow(),a.curve(),!a.highway())));
+            button(g,a.existing()?"转为新建道路":"沿选点勘测既有路",ACTION,a.points().size()<2?null:()->{
                 var result=a.existing()?new Route(a.id(),a.points(),p,a.flow(),false,a.highway(),false,0):RoadSurvey.scan(minecraft.level,a);
                 client.point=-1;
                 replace(result);
             });
-            head(g,"道路断面  ·  "+(p.concrete()?"水泥":"沥青"),0xff25483e);
-            pair(g,"读剪贴板",this::importTemplate,"模板 "+a.template(),this::nextTemplate);
-            number(g,"路面宽 "+p.width(),()->resize(p.width()-1,p.left(),p.right()),()->resize(p.width()+1,p.left(),p.right()));
-            number(g,"−X 路侧 "+p.left(),()->resize(p.width(),p.left()-1,p.right()),()->resize(p.width(),p.left()+1,p.right()));
-            number(g,"＋X 路侧 "+p.right(),()->resize(p.width(),p.left(),p.right()-1),()->resize(p.width(),p.left(),p.right()+1));
-            button(g,"切换沥青 / 水泥",()->replace(a.profile(new Profile(p.width(),p.left(),p.right(),!p.concrete(),p.stripes()),a.template())));
+            head(g,"道路断面",0xff7bdbc0);
+            pair(g,"读剪贴板",ACTION,this::importTemplate,"模板 "+a.template(),CHOICE,client.templates.isEmpty()?null:this::nextTemplate);
+            number(g,"路面宽",p.width(),p.width()<=3?null:()->resize(p.width()-1,p.left(),p.right()),()->resize(p.width()+1,p.left(),p.right()));
+            number(g,"-X路侧",p.left(),p.left()==0?null:()->resize(p.width(),p.left()-1,p.right()),()->resize(p.width(),p.left()+1,p.right()));
+            number(g,"+X路侧",p.right(),p.right()==0?null:()->resize(p.width(),p.left(),p.right()-1),()->resize(p.width(),p.left(),p.right()+1));
+            choice(g,"路面  "+(p.concrete()?"水泥":"沥青"),()->replace(a.profile(new Profile(p.width(),p.left(),p.right(),!p.concrete(),p.stripes()),a.template())));
             stripeControls(g,p);
         }
-        head(g,"工程",0xff41394d);
-        pair(g,d.leftHand()?"左侧通行":"右侧通行",()->change(new Design(d.roads(),d.options(),!d.leftHand(),d.halves(),d.clearance())),
-            d.halves()?"半高坡道":"整格坡道",()->change(new Design(d.roads(),d.options(),d.leftHand(),!d.halves(),d.clearance())));
-        number(g,"净空 "+d.clearance(),()->change(new Design(d.roads(),d.options(),d.leftHand(),d.halves(),Math.max(2,d.clearance()-.5))),
+        head(g,"工程",0xffc6b1fa);
+        pair(g,d.leftHand()?"左侧通行":"右侧通行",CHOICE,()->change(new Design(d.roads(),d.options(),!d.leftHand(),d.halves(),d.clearance())),
+            d.halves()?"半高坡道":"整格坡道",CHOICE,()->change(new Design(d.roads(),d.options(),d.leftHand(),!d.halves(),d.clearance())));
+        number(g,"净空",d.clearance(),d.clearance()<=2?null:()->change(new Design(d.roads(),d.options(),d.leftHand(),d.halves(),Math.max(2,d.clearance()-.5))),
             ()->change(new Design(d.roads(),d.options(),d.leftHand(),d.halves(),d.clearance()+.5)));
-        number(g,"存档 "+client.slot,()->client.slot=Math.max(1,client.slot-1),()->client.slot++);
-        pair(g,"保存工程",this::save,"读取工程",this::load);
+        number(g,"存档",client.slot,client.slot==1?null:()->client.slot--,()->client.slot++);
+        pair(g,"保存工程",ACTION,this::save,"读取工程",ACTION,this::load);
         contentHeight=row+scroll;
     }
 
     private void control(GuiGraphics g,String text,int x,int y,int w,int color,Runnable action){
-        if(y+18<0||y>=height)return;
-        g.fill(x,y,x+w,y+18,color);
-        g.drawCenteredString(font,font.plainSubstrByWidth(text,w-4),x+w/2,y+5,0xfff1f4f6);
-        if(action!=null&&y>=30)controls.add(new Control(x,y,w,action));
+        if(y+BUTTON<=clipTop||y>=uiHeight)return;
+        var control=new Control(x,Math.max(clipTop,y),w,y+BUTTON,action);
+        boolean enabled=action!=null;
+        boolean hover=enabled&&control.contains(pointerX,pointerY);
+        int ink=enabled?0xfff2f6ff:0xff8c97a6;
+        g.fill(x,y,x+w,y+BUTTON,enabled?color:0xff202631);
+        if(hover){
+            g.fill(x,y,x+w,y+BUTTON,0x304fafff);
+            g.renderOutline(x,y,w,BUTTON,0xff8dc7ff);
+        }
+        if(color==CHOICE){
+            g.drawString(font,font.plainSubstrByWidth(text,w-13),x+3,y+3,ink,false);
+            g.fill(x+w-10,y,x+w,y+BUTTON,enabled?0xff315c8e:0xff29323f);
+            for(int i=0;i<3;i++)g.fill(x+w-7+i,y+5+i,x+w-6+i,y+10-i,ink);
+        }else{
+            String label=font.plainSubstrByWidth(text,w-3);
+            g.drawString(font,label,x+(w-font.width(label))/2,y+3,ink,false);
+        }
+        if(enabled)controls.add(control);
     }
-    private void head(GuiGraphics g,String text,int color){control(g,text,4,row,panel-8,color,null);row+=21;}
-    private void button(GuiGraphics g,String label,Runnable run){
-        control(g,label,4,row,panel-8,0xff39434e,run);
-        row+=20;
+    private void head(GuiGraphics g,String text,int color){
+        g.drawString(font,text,4,row+3,color,false);
+        int start=font.width(text)+8;
+        if(start<SIDEBAR-4)g.fill(start,row+7,SIDEBAR-4,row+8,0xff37465a);
+        row+=ROW;
     }
-    private void pair(GuiGraphics g,String first,Runnable a,String second,Runnable b){
-        control(g,first,4,row,panel/2-5,0xff39434e,a);
-        control(g,second,panel/2+1,row,panel/2-5,0xff39434e,b);
-        row+=20;
+    private void button(GuiGraphics g,String label,int color,Runnable run){
+        control(g,label,3,row,SIDEBAR-6,color,run);
+        row+=ROW;
     }
-    private void number(GuiGraphics g,String label,Runnable minus,Runnable plus){
-        control(g,"−",4,row,22,0xff39434e,minus);
-        control(g,label,28,row,panel-56,0xff303840,null);
-        control(g,"+",panel-26,row,22,0xff39434e,plus);
-        row+=20;
+    private void choice(GuiGraphics g,String label,Runnable run){
+        button(g,label,CHOICE,run);
+    }
+    private void pair(GuiGraphics g,String first,int left,Runnable a,String second,int right,Runnable b){
+        control(g,first,3,row,SIDEBAR/2-4,left,a);
+        control(g,second,SIDEBAR/2+1,row,SIDEBAR/2-4,right,b);
+        row+=ROW;
+    }
+    private void number(GuiGraphics g,String label,Number number,Runnable minus,Runnable plus){
+        String value=number.toString();
+        g.drawString(font,label,4,row+3,0xffc6cfdb,false);
+        control(g,"−",44,row,14,ACTION,minus);
+        g.drawString(font,value,79-font.width(value)/2,row+3,0xfff0f6ff,false);
+        control(g,"+",SIDEBAR-17,row,14,ACTION,plus);
+        row+=ROW;
     }
     private int sx(double x){return (int)Math.round((x-client.view.x())*client.view.scale()+(width+panel)*.5);}
     private int sz(double z){return (int)Math.round((z-client.view.z())*client.view.scale()+height*.5);}
+    private void mapLabel(GuiGraphics g,String text,int x,int y,int color){
+        g.pose().pushPose();
+        g.pose().translate(x,y,0);
+        g.pose().scale(uiScale,uiScale,1);
+        g.drawString(font,text,0,0,color);
+        g.pose().popPose();
+    }
     private V world(double x,double y){
         var pos=client.view.world(x-panel,y,width-panel,height);
         int bx=(int)Math.floor(pos.x()),bz=(int)Math.floor(pos.z());
@@ -391,22 +430,24 @@ public final class RoadMapScreen extends Screen {
             int step=Math.floorMod((int)Math.round(Math.atan2(dir.z(),dir.x())*4/Math.PI),8);
             if(route.flow()==Flow.REVERSE)step=(step+4)%8;
             String arrow=route.flow()==Flow.BOTH?"双向":String.valueOf("→↘↓↙←↖↑↗".charAt(step));
-            g.drawString(font,"路"+route.id()+" "+arrow,sx(pos.x())+4,sz(pos.z())-12,color);
+            mapLabel(g,"路"+route.id()+" "+arrow,sx(pos.x())+3,sz(pos.z())-(int)(12*uiScale),color);
         }
         for(Route route:client.design.roads()){
             for(int i=0;i<route.points().size();i++){
                 V p=route.points().get(i);
                 int x=sx(p.x()),y=sz(p.z());
                 boolean picked=route==active()&&i==client.point;
-                g.fill(x-3,y-3,x+4,y+4,picked?0xffffaa44:0xff62c8e0);
-                if(route==active())g.drawString(font,"P"+(i+1),x+5,y-4,0xfff0f0f0);
+                int radius=Math.max(1,Math.round(3*uiScale));
+                g.fill(x-radius,y-radius,x+radius+1,y+radius+1,picked?0xffffaa44:0xff62c8e0);
+                if(route==active())mapLabel(g,"P"+(i+1),x+radius+2,y-(int)(4*uiScale),0xfff0f0f0);
             }
         }
         if(plan==null)return;
         for(Node n:plan.nodes()){
             int x=sx(n.center().x()),y=sz(n.center().z());
-            g.renderOutline(x-6,y-6,13,13,n.key().equals(selected)?0xffffad45:0xff90ef97);
-            g.drawString(font,KINDS[n.kind().ordinal()],x+8,y+6,0xffd3fdba);
+            int radius=Math.max(3,Math.round(6*uiScale));
+            g.renderOutline(x-radius,y-radius,2*radius+1,2*radius+1,n.key().equals(selected)?0xffffad45:0xff90ef97);
+            mapLabel(g,KINDS[n.kind().ordinal()],x+radius+2,y+radius,0xffd3fdba);
         }
         for(Issue issue:plan.issues())g.renderOutline(sx(issue.at().x())-8,sz(issue.at().z())-8,17,17,0xffff5252);
     }
@@ -417,20 +458,37 @@ public final class RoadMapScreen extends Screen {
         terrain(g);
         drawMap(g);
         g.disableScissor();
+        g.fill(0,0,panel,height,0xff101318);
+        g.pose().pushPose();
+        g.pose().scale(uiScale,uiScale,1);
+        pointerX=mouseX/uiScale;
+        pointerY=mouseY/uiScale;
         controls.clear();
-        g.enableScissor(0,30,panel,height-2);
+        int mapHeader=(int)Math.ceil(HEADER*uiScale);
+        clipTop=(int)Math.ceil(mapHeader/(double)uiScale);
+        g.enableScissor(0,mapHeader,panel,height);
         sidebar(g);
         g.disableScissor();
-        control(g,"三维预览",4,6,panel/2-5,0xff236457,null);
-        control(g,"存草稿返回",panel/2+1,6,panel/2-5,0xff354755,null);
-        controls.add(new Control(4,6,panel/2-5,this::preview));
-        controls.add(new Control(panel/2+1,6,panel/2-5,this::onClose));
-        g.fill(panel,0,width,18,0xe522272c);
-        g.drawString(font,font.plainSubstrByWidth(status,width-panel-6),panel+4,5,0xfff6da99);
-        g.fill(panel,height-28,width,height,0xe522272c);
-        g.drawString(font,"左键绘制 · 右键分支 / 路口",panel+4,height-24,0xffeeeef2);
-        g.drawString(font,"Shift 右拖点 · 中键平移 · Ctrl+Z",panel+4,height-12,0xffabc6d8);
+        clipTop=0;
+        scroll=Math.min(scroll,maxScroll());
+        if(maxScroll()>0){
+            int track=uiHeight-HEADER;
+            int thumb=Math.max(8,track*track/(contentHeight-HEADER));
+            int top=HEADER+(track-thumb)*scroll/maxScroll();
+            g.fill(SIDEBAR-2,top,SIDEBAR,top+thumb,0xff6799c7);
+        }
+        row=3;
+        boolean canPreview=plan!=null&&(!plan.blocks().isEmpty()||!plan.issues().isEmpty());
+        pair(g,"三维预览",PRIMARY,canPreview?this::preview:null,"暂存返回",ACTION,this::onClose);
+        int left=(int)Math.ceil(panel/uiScale),right=(int)(width/uiScale);
+        g.fill(left,0,right,15,0xe5141c25);
+        g.drawString(font,font.plainSubstrByWidth(status,right-left-8),left+4,4,0xfff6da99,false);
+        g.fill(left,uiHeight-16,right,uiHeight,0xe5141c25);
+        String hint="左键绘制   右键分支 / 路口   Shift 右拖点   中键平移   Ctrl+Z 撤销";
+        g.drawString(font,font.plainSubstrByWidth(hint,right-left-8),left+4,uiHeight-12,0xffc3d4e8,false);
+        g.pose().popPose();
     }
+    private int maxScroll(){return Math.max(0,contentHeight-uiHeight+2);}
     private Pick pick(double x,double y){
         double best=8;
         Pick hit=null;
@@ -480,7 +538,9 @@ public final class RoadMapScreen extends Screen {
     @Override public boolean mouseClicked(double x,double y,int button){
         try{
             if(x<panel){
-                for(var c:controls.reversed())if(x>=c.x&&x<c.x+c.w&&y>=c.y&&y<c.y+18){
+                double px=x/uiScale,py=y/uiScale;
+                for(var c:controls.reversed()){
+                    if(!c.contains(px,py))continue;
                     if(button==0)c.action.run();
                     break;
                 }
@@ -532,7 +592,7 @@ public final class RoadMapScreen extends Screen {
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
-        if(x<panel)scroll=Math.clamp(scroll-(int)(vertical*28),0,Math.max(0,contentHeight-height+5));
+        if(x<panel)scroll=Math.clamp(scroll-(int)(vertical*ROW*2),0,maxScroll());
         else client.view=client.view.zoom(vertical,x-panel,y,width-panel,height);
         return true;
     }

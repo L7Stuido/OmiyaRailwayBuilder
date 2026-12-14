@@ -3,18 +3,29 @@ package cn.axiomroads.loft.road;
 import cn.axiomroads.loft.AxiomMaskCompat;
 import cn.axiomroads.loft.core.RailMapGeometry.View;
 import cn.axiomroads.loft.rail.RoadMapScreen;
+import com.moulberry.axiom.AsyncChunkProvider;
+import com.moulberry.axiom.ClientEvents;
 import com.moulberry.axiom.clipboard.Clipboard;
 import com.moulberry.axiom.mask.MaskContext;
 import com.moulberry.axiom.mask.MaskManager;
+import com.moulberry.axiom.packets.SupportedProtocol;
 import com.moulberry.axiom.render.regions.ChunkedBlockRegion;
 import com.moulberry.axiom.utils.RegionHelper;
+import com.moulberry.axiom.world_modification.BlockBuffer;
+import com.moulberry.axiom.world_modification.CompressedBlockEntity;
+import com.moulberry.axiom.world_modification.Dispatcher;
 import com.moulberry.axiom.world_modification.HistoryEntry;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import static cn.axiomroads.loft.road.RoadProject.*;
 
 public final class RoadClient {
@@ -25,20 +36,34 @@ public final class RoadClient {
     public View view;
     public int index,point=-1,slot=1;
     public String message="";
-    private Map<BlockPos,BlockState> expected=Map.of(),changes=Map.of();
+    private RoadPlacement placement;
+    private int requestId;
+    private long pendingUntil;
+    private BooleanSupplier keepExisting;
     private boolean keep;
 
     public boolean valid(){return level!=null&&level==Minecraft.getInstance().level;}
-    public boolean ready(){return valid()&&!changes.isEmpty();}
-    public void open(ChunkedBlockRegion region,boolean keepExisting){
+    public boolean ready(){
+        if(pendingUntil!=0 && System.nanoTime()>=pendingUntil){
+            cancelRequest();
+            message="远处区块读取超时，可按 Enter 重试";
+        }
+        return valid() && placement!=null && pendingUntil==0;
+    }
+    private void cancelRequest(){
+        requestId++;
+        pendingUntil=0;
+    }
+    public void open(ChunkedBlockRegion region,BooleanSupplier keepExisting){
         if(!valid())return;
-        keep=keepExisting;
-        clear(region);
+        this.keepExisting=keepExisting;
+        keep=keepExisting.getAsBoolean();
+        message="";
         Minecraft.getInstance().setScreen(new RoadMapScreen(this,region));
     }
     public void clear(ChunkedBlockRegion region){
-        expected=Map.of();
-        changes=Map.of();
+        cancelRequest();
+        placement=null;
         region.clear();
         region.dirtyAll();
     }
@@ -68,54 +93,104 @@ public final class RoadClient {
         point=-1;
         index=0;
     }
-    private BlockState read(BlockPos pos){
-        if(level.isOutsideBuildHeight(pos)||level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)==null)
-            throw new IllegalStateException("请加载施工区块并检查高度 "+pos.toShortString());
-        return level.getBlockState(pos);
+    private static Predicate<BlockPos> allowed(MaskContext context){
+        var mask=MaskManager.getDestMask();
+        return pos->AxiomMaskCompat.test(mask,context,pos.getX(),pos.getY(),pos.getZ());
     }
     public void preview(Plan plan,ChunkedBlockRegion region){
         if(!valid()||!plan.issues().isEmpty())throw new IllegalArgumentException("请先处理地图中的冲突");
         var blocks=RoadTemplate.resolve(plan,design,templates);
-        var previous=new HashMap<BlockPos,BlockState>();
-        var mask=MaskManager.getDestMask();
-        var context=new MaskContext(level);
-        var iterator=blocks.entrySet().iterator();
-        while(iterator.hasNext()){
-            var entry=iterator.next();
-            var pos=entry.getKey();
-            var state=read(pos);
-            if(state.equals(entry.getValue())){iterator.remove();continue;}
-            if(!AxiomMaskCompat.test(mask,context,pos.getX(),pos.getY(),pos.getZ()))
-                throw new IllegalArgumentException("目标蒙版截断道路 "+pos.toShortString());
-            if(keep&&!state.isAir())throw new IllegalArgumentException("保留已有方块限制施工 "+pos.toShortString());
-            previous.put(pos,state);
-        }
-        if(blocks.isEmpty())throw new IllegalArgumentException("无待铺方块，请绘制道路或连接既有路");
-        changes=blocks;
-        expected=previous;
+        placement=RoadPlacement.preview(level,blocks,keep,allowed(new MaskContext(level)));
         render(region);
-        message="待铺 "+changes.size()+" 格，Enter 施工";
+        int remote=blocks.size()-placement.expected().size();
+        message="预览 "+blocks.size()+" 格"+(remote>0?"，其中 "+remote+" 格施工时远程核对":"")+"，Enter 施工";
     }
     public void render(ChunkedBlockRegion region){
         region.clear();
-        if(ready())changes.forEach((pos,state)->region.addBlockWithoutDirty(pos.getX(),pos.getY(),pos.getZ(),state));
+        if(valid()&&placement!=null)placement.targets().forEach((pos,state)->region.addBlockWithoutDirty(pos.getX(),pos.getY(),pos.getZ(),state));
         region.dirtyAll();
     }
-    public void paste(ChunkedBlockRegion region,boolean keepExisting){
+    private void verifyKeepSetting(){
+        if(keep!=keepExisting.getAsBoolean())
+            throw new IllegalStateException("保留已有内容设置已变化，请重新预览");
+    }
+    public void paste(ChunkedBlockRegion region){
         try{
-            if(!ready()||keep!=keepExisting)throw new IllegalStateException("请重新生成公路预览");
-            var mask=MaskManager.getDestMask();
-            var context=new MaskContext(level);
-            for(var entry:expected.entrySet()){
-                var pos=entry.getKey();
-                if(!entry.getValue().equals(read(pos))||!AxiomMaskCompat.test(mask,context,pos.getX(),pos.getY(),pos.getZ()))
-                    throw new IllegalStateException("预览后现场或蒙版有变化，请复核 "+pos.toShortString());
+            if(!ready()){
+                if(pendingUntil==0)message="请重新生成公路预览";
+                return;
             }
+            verifyKeepSetting();
+            if(placement.needsRemoteRead(level)){
+                requestRemote(region);
+                return;
+            }
+            var mask=allowed(new MaskContext(level));
+            for(var pos:placement.targets().keySet())placement.needsChange(pos,level.getBlockState(pos),keep,mask);
             render(region);
-            RegionHelper.pushBlockRegionChange(region,null,"公路路网 · "+changes.size()+" 格",
+            RegionHelper.pushBlockRegionChange(region,null,"公路路网 · "+placement.targets().size()+" 格",
                 keep?HistoryEntry.MODIFIER_KEEP_EXISTING:0,null);
             message="公路路网已提交至 Axiom";
             clear(region);
-        }catch(RuntimeException ex){message=ex.getMessage();}
+        }catch(RuntimeException ex){cancelRequest();message=ex.getMessage();}
+    }
+
+    // Read every affected section in one Axiom request. A missing response must
+    // never produce a partial history entry for just the nearby portion.
+    private void requestRemote(ChunkedBlockRegion region){
+        if(!ClientEvents.serverSupportsProtocol(SupportedProtocol.REQUEST_CHUNK))
+            throw new IllegalStateException("当前服务端未开放 Axiom 远程区块读取");
+        var sections=placement.sections();
+        int ticket=++requestId;
+        pendingUntil=System.nanoTime()+60_000_000_000L;
+        message="正在核对 "+sections.size()+" 个区块段…";
+        Dispatcher.requestChunkData(LongSet.of(),sections,true,(entities,states)->{
+            if(ticket!=requestId||!valid())return;
+            cancelRequest();
+            try{
+                verifyKeepSetting();
+                submitRemote(region,entities,states);
+            }catch(RuntimeException ex){
+                message=Objects.toString(ex.getMessage(),"远处道路核对失败，可按 Enter 重试");
+            }
+        });
+    }
+
+    private void submitRemote(ChunkedBlockRegion region,Long2ObjectMap<CompressedBlockEntity> entities,
+                              Long2ObjectMap<PalettedContainer<BlockState>> states){
+        var mask=allowed(new MaskContext(new AsyncChunkProvider(level){
+            @Override public PalettedContainer<BlockState> getSection(int x,int y,int z){
+                long key=BlockPos.asLong(x,y,z);
+                if(states.containsKey(key))return states.get(key);
+                return super.getSection(x,y,z);
+            }
+            @Override public BlockState getBlockState(BlockPos pos){
+                if(states.containsKey(BlockPos.asLong(pos.getX()>>4,pos.getY()>>4,pos.getZ()>>4)))
+                    return RoadPlacement.read(states,pos);
+                return super.getBlockState(pos);
+            }
+        }));
+        BlockBuffer forwards=new BlockBuffer();
+        BlockBuffer backwards=new BlockBuffer();
+        int count=0;
+        for(var entry:placement.targets().entrySet()){
+            BlockPos pos=entry.getKey();
+            BlockState old=RoadPlacement.read(states,pos);
+            if(!placement.needsChange(pos,old,keep,mask))continue;
+            int x=pos.getX(),y=pos.getY(),z=pos.getZ();
+            forwards.set(x,y,z,entry.getValue());
+            backwards.set(x,y,z,old);
+            if(old.hasBlockEntity()){
+                var data=entities.get(pos.asLong());
+                if(data==null)throw new IllegalStateException("无法保存方块实体以供撤销 "+pos.toShortString());
+                backwards.putBlockEntity(x,y,z,data);
+            }
+            count++;
+        }
+        if(count>0){
+            Dispatcher.push(new HistoryEntry<>(forwards,backwards,region.getCenter(),"公路路网 · "+count+" 格",0));
+            message="已提交 "+count+" 格至 Axiom";
+        }else message="现场与预览一致，无需铺设";
+        clear(region);
     }
 }

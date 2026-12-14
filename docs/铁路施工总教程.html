@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路与公路施工总教程 · Connected Loft alpha.57</title>
+<title>铁路与公路施工总教程 · Connected Loft alpha.58</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.57</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.58</p>
 <h1>铁路与公路施工总教程</h1>
 <p>要修公路，请打开 Axiom 顶部的「公路路网」，跳到<a href="#roads">画路口和匝道</a>。</p>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
@@ -39,7 +39,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.57。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.58。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
@@ -167,12 +167,20 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <section id="roads">
 <h2>画路口和匝道</h2>
 <p>安装 KRoads 1.0，在 Axiom 顶部点「公路路网」，也可从钢笔工具点「公路路网 · 编辑」。第一次可以直接用默认的 11 格双向路，两侧各有 2 格人行道。</p>
+<details><summary>侧栏里哪些可以点？怎样回到路线 1？</summary>
+<p>蓝色按钮执行操作，绿色预览，红色删除，灰色暂不可用。带小箭头的选项每点一次切换一档。数字两侧的「−」「+」用来减小或增大数值。把鼠标放在侧栏上滚动，可以看到下方的工程设置。</p>
+<figure><img src="rail-guide-assets/39-road-panel.png" loading="lazy" alt="公路侧栏示意，路线 1 共 1 条，路面宽度右侧的加号处于悬停状态"><figcaption>侧栏布局示意。当前共一条路线，上一条和下一条呈灰色。</figcaption></figure>
+<p>「删除点」只删选中的控制点。「删除路线」会重排余下的路线编号。删到最后一条时会得到空白的路线 1，并沿用道路断面。误删按 <kbd>Ctrl</kbd> + <kbd>Z</kbd>。载入旧工程时，路线和对应的转向设置也会一起重新编号。</p>
+<p>「暂存返回」保留当前会话里的草稿。要在下次启动后继续，选好存档编号并点「保存工程」。</p></details>
 <ol>
 <li><strong>画主路。</strong>在平地上左键点两个位置，间隔约 160 格。滚轮缩放，中键平移。选中点后用「顶高」调坡，开启「半高坡道」可以每次升降半格。</li>
 <li><strong>画支路。</strong>点「＋ 新建」，横穿主路画出十字口，或右键主路中段，从接点往外画出丁字口。斜交也可以。按住 <kbd>Shift</kbd> 右键拖动控制点，接在主路中心线上的支路端点会跟随。</li>
 <li><strong>改路口。</strong>右键交点方框。点「进口」切换来车方向，再选「原道专用」「外扩转向」或「独立带岛」。调节圆角、车道宽和斑马线，检查人行道在路口的开口。</li>
 <li><strong>预览后铺设。</strong>点「三维预览」，在 Axiom 中检查坡度、路缘和标线。按 <kbd>Enter</kbd> 或点「施工整个路网」提交。整批铺设可从 Axiom 历史撤销。</li>
 </ol>
+<details><summary>道路超出视距，或顶高是负数，能铺吗？</summary>
+<p>可以直接预览。按 <kbd>Enter</kbd> 后，工具会通过 Axiom 向服务器读取远处区块，检查已有方块和目标蒙版。等到显示「已提交」再查看结果。若有区块未返回，整批暂停。检查服务端远程读取权限，或靠近工程后重试。Axiom 6.1.3 要求玩家与目标在 X 和 Z 方向相隔的区块数之和不超过 256。</p>
+<p>「顶高」指路面上表面。顶高为 −60 时，整块路面放在 Y = −61，属于默认主世界的可建范围（−64 至 319）。如果提示超出维度范围，按提示的方块坐标检查路基底部和路侧设施顶部，再调节控制点顶高。</p></details>
 <h3>怎样画出图里的汇入匝道？</h3>
 <p>用右侧通行，主路从西向东画。点「＋ 新建」，把支路改成「单向 →」，路面宽设为 5，两侧路侧宽度设为 0。从主路中点以西 60 格、以南 24 格处起笔，在中点正南 6 格处收笔。让两路顶高相同，支路与主路夹角控制在 30° 内。要做出口，从接点向东南画出支路。</p>
 <figure><img loading="lazy" src="rail-guide-assets/38-road-merge.png" alt="单向支路从左下汇入，斜纹导流区外的白实线沿路缘连续转弯"><figcaption>根据施工清单与 KRoads 顶面纹理拼绘。下方白实线沿匝道外缘延伸，上方虚线允许汇入主路。</figcaption></figure>

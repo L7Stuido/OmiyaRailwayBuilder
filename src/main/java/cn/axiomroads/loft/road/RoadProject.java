@@ -48,6 +48,40 @@ public final class RoadProject {
     public record Design(List<Route> roads,Map<Key,Settings> options,boolean leftHand,boolean halves,double clearance) {
         public Design { roads=List.copyOf(roads); options=Map.copyOf(options); }
         public static Design empty(){return new Design(List.of(),Map.of(),false,true,5);}
+        public Design deleteRoad(int index){
+            var remaining=new ArrayList<>(roads);
+            Route removed=remaining.remove(index);
+            if(remaining.isEmpty()){
+                Route first=new Route(1,List.of(),removed.profile,Flow.BOTH,true,false,false,removed.template);
+                return new Design(List.of(first),Map.of(),leftHand,halves,clearance);
+            }
+            return new Design(remaining,options,leftHand,halves,clearance).renumber();
+        }
+
+        /** Route numbers are also used by junctions and their individual turn lanes. */
+        Design renumber(){
+            Map<Integer,Integer> ids=new HashMap<>();
+            List<Route> ordered=new ArrayList<>(roads.size());
+            for(Route route:roads){
+                int number=ordered.size()+1;
+                if(ids.put(route.id,number)!=null)throw new IllegalArgumentException("工程路线编号重复");
+                ordered.add(new Route(number,route.points,route.profile,route.flow,route.curve,
+                    route.highway,route.existing,route.template));
+            }
+            Map<Key,Settings> junctions=new HashMap<>();
+            options.forEach((key,settings)->{
+                Integer first=ids.get(key.first),second=ids.get(key.second);
+                if(first==null||second==null)return;
+                Map<ArmKey,Turn> turns=new HashMap<>();
+                settings.turns.forEach((arm,turn)->{
+                    Integer road=ids.get(arm.road);
+                    if(road!=null)turns.put(new ArmKey(road,arm.direction),turn);
+                });
+                junctions.put(new Key(first,second,key.index),new Settings(settings.kind,settings.radius,
+                    settings.parallel,settings.taper,settings.lane,settings.crossing,turns));
+            });
+            return new Design(ordered,junctions,leftHand,halves,clearance);
+        }
         /** A branch on a segment follows that segment at its original fraction during a drag. */
         public Design move(int index,int control,V position){
             Route parent=roads.get(index);

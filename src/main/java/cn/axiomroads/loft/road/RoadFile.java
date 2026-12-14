@@ -58,6 +58,7 @@ public final class RoadFile {
             templates.put(entry.getInt("Slot"),new RoadTemplate(data,entry.getInt("Width"),entry.getInt("Depth")));
         }
         for(var r:design.roads())if(r.template()!=0&&!templates.containsKey(r.template()))throw new IOException("缺少道路断面");
-        return new Project(design,templates);
+        if(design.roads().isEmpty())throw new IOException("工程中没有路线");
+        return new Project(design.renumber(),templates);
     }
 }
