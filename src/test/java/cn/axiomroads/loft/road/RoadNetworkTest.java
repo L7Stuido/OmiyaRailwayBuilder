@@ -189,6 +189,30 @@ class RoadNetworkTest {
         var other=exit.points(List.of(p(-75,24),p(-15,6)));
         assertTrue(build(main(),merge,other).issues().stream().anyMatch(i->i.reason().contains("同侧匝道")));
     }
+    @Test void dualRampGoresJoinAtAllThreeEndsAndCloseTheWideEnd(){
+        var profile=Profile.standard(5,1,false);
+        var merge=route(2,p(-60,24),p(0,6)).profile(profile,0).options(Flow.FORWARD,false,true);
+        var exit=route(3,p(-10,-6),p(-70,-24)).profile(profile,0).options(Flow.FORWARD,false,true);
+        var plan=build(main(),merge,exit);
+        assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        for(int side:new int[]{-1,1}){
+            var tips=plan.blocks().stream().filter(b->b.z()*side>0&&(b.material()==122||b.material()==123)).toList();
+            assertEquals(3,tips.size(),tips.toString());
+            for(var tip:tips){
+                var facing=Facing.values()[tip.rotation()];
+                var next=at(plan,tip.x()+facing.dx,tip.z()+facing.dz);
+                assertTrue(next.material()==125||next.material()==106,next.toString());
+                var tile=new Tile(Kind.WHITE,next.material()==106,Facing.values()[next.rotation()],next.half());
+                assertTrue(RoadConnections.exits(tile).contains(RoadConnections.opposite(facing)));
+            }
+            for(int d=6;d<=9;d++){
+                int z=d*side;
+                int first=plan.blocks().stream().filter(b->b.z()==z&&b.material()>0&&b.material()!=125&&b.material()!=106)
+                    .mapToInt(Block::x).min().orElseThrow();
+                assertTrue(at(plan,first-1,z).walk(),"unprotected edge "+first+","+z);
+            }
+        }
+    }
     @Test void flippingAnEditedProfilePreservesTravelAndRouteHistory(){
         var line=new Stripe(2,List.of(125,0,125));
         var original=main().profile(new Profile(7,1,3,false,List.of(line)),2).options(Flow.REVERSE,true,true);

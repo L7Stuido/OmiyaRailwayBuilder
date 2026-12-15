@@ -13,6 +13,7 @@ final class RoadSurface {
     private final Map<Long,List<Block>> columns=new LinkedHashMap<>();
     private final List<Issue> issues;
     private final List<Runnable> paint=new ArrayList<>();
+    private final List<Runnable> gorePaint=new ArrayList<>();
     private final Set<String> reported=new HashSet<>();
     private int size;
 
@@ -51,6 +52,7 @@ final class RoadSurface {
 
     record Section(V center,V tangent,double station,double low,double high,boolean modified) {
         V point(double offset){return center.add(side(tangent).mul(offset));}
+        Section reversed(){return new Section(center,tangent.mul(-1),station,-high,-low,modified);}
     }
 
     void strip(RoadAxis axis,Section a,Section b,boolean sidewalk,int sign){
@@ -76,7 +78,7 @@ final class RoadSurface {
                 offset=sign*profile.half()+offset-edge;
             }
             put(new Block(x,z,height(center.y()),axis.route.id(),a.station+(b.station-a.station)*t,
-                offset,0,rotation(dir),sidewalk,modified),false);
+                offset,0,rotation(dir),sidewalk,modified,sidewalk&&modified),false);
         });
     }
 
@@ -104,7 +106,7 @@ final class RoadSurface {
             double u=new V(x+.5,0,z+.5).sub(base).dot(dir);
             double y=grade.at(station+u).y();
             double lateral=verge==0?0:verge*(surface.half()+.5);
-            put(new Block(x,z,height(y),surface.route.id(),s,lateral,0,rotation(surface.dir(s)),verge!=0,true),replace);
+            put(new Block(x,z,height(y),surface.route.id(),s,lateral,0,rotation(surface.dir(s)),verge!=0,true,false),replace);
         });
     }
 
@@ -258,7 +260,7 @@ final class RoadSurface {
 
     // KRoads tiles share paint at grid vertices. Rasterize the space between
     // both white lines there, with a connected spine even at a one-tile nose.
-    void gore(List<V> rim,List<V> inside,RoadAxis axis){
+    void gore(List<V> rim,List<V> inside,RoadAxis axis,int mainSide,RoadAxis branch,int branchSide){
         var vertices=new LinkedHashSet<Long>();
         V shift=new V(.5,0,.5);
         for(int i=1;i<rim.size();i++){
@@ -291,11 +293,12 @@ final class RoadSurface {
             if(!paved(new Dot(x,z,y))){
                 var dir=axis.dir(near.s());
                 double offset=side(dir).dot(center.sub(near.position()));
-                put(new Block(x,z,height(y),axis.route.id(),near.s(),offset,0,rotation(dir),false,true),false);
+                put(new Block(x,z,height(y),axis.route.id(),near.s(),offset,0,rotation(dir),false,true,false),false);
             }
         }
-        paint.add(()->{
+        gorePaint.add(()->{
             connectLeads(masks,heights);
+            closeGore(heights,rim.getFirst(),inside.getFirst(),axis,mainSide,branch,branchSide);
             for(var e:masks.entrySet()){
                 int x=(int)(e.getKey()>>32),z=(int)(long)e.getKey();
                 double y=heights.get(e.getKey());
@@ -336,6 +339,32 @@ final class RoadSurface {
                 mark(x,z,y,tile,spin);
             }
         });
+    }
+    // Trace the exposed edge of the actual painted cells, including staircase
+    // corners. Both approaches are already paved, so a cap never crosses a lane.
+    private void closeGore(Map<Long,Double> heights,V a,V b,RoadAxis main,int mainSide,RoadAxis branch,int branchSide){
+        if(main.route.profile().verge(mainSide)==0||branch.route.profile().verge(branchSide)==0)return;
+        V span=flat(b.sub(a));
+        double lengthSquared=span.dot(span);
+        if(lengthSquared<1e-6)return;
+        for(var entry:heights.entrySet()){
+            int x=(int)(entry.getKey()>>32),z=(int)(long)entry.getKey();
+            for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+                int px=x+dx,pz=z+dz;
+                var column=columns.get(key(px,pz));
+                if(column!=null&&column.stream().anyMatch(cell->
+                    Math.abs(cell.top()*.5-entry.getValue())<design.clearance()+1))continue;
+                V center=new V(px+.5,0,pz+.5);
+                double t=Math.clamp(center.sub(a).dot(span)/lengthSquared,0,1);
+                V edge=a.lerp(b,t);
+                if(edge.sub(center).horizontal()>2.5)continue;
+                RoadAxis owner=t<.5?main:branch;
+                int side=t<.5?mainSide:branchSide;
+                double station=owner.nearest(edge).s();
+                put(new Block(px,pz,height(edge.y()),owner.route.id(),station,side*(owner.half()+.5),
+                    0,rotation(owner.dir(station)),true,true,true),false);
+            }
+        }
     }
     private static void addVertex(Map<Long,Integer> masks,int x,int z){
         for(int i=0;i<4;i++){
@@ -384,6 +413,9 @@ final class RoadSurface {
     }
     Plan finish(List<Node> nodes){
         paint.forEach(Runnable::run);
+        // A late join can transfer the whole edge stripe to a later draw call.
+        // Resolve combined white/hatched tiles only after all stripes are final.
+        gorePaint.forEach(Runnable::run);
         List<Block> result=new ArrayList<>(size);
         for(var list:columns.values())for(Block b:list){
             result.add(b);

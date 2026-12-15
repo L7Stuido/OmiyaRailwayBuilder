@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路与公路施工总教程 · Connected Loft alpha.61</title>
+<title>铁路与公路施工总教程 · Connected Loft alpha.62</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.61</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.62</p>
 <h1>铁路与公路施工总教程</h1>
 <p>要修公路，请打开 Axiom 顶部的「公路路网」，跳到<a href="#roads">画路口和匝道</a>。</p>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
@@ -39,7 +39,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.61。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.62。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
@@ -195,6 +195,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h3>用自己的模板或接入既有路</h3>
 <p>用 Axiom 复制沿 Z 轴延伸的直路，X 方向包含整幅路面与人行道。虚线至少复制一个完整周期。回到地图点「读剪贴板」，用「标线」切换要改的线，点右侧线型或调整「横距」。</p>
 <p><strong>路灯想换到另一侧？</strong>在左栏选中要调整的路线，在「道路断面」下点「翻转模板」，看到「已镜像」后进入三维预览。再点一次恢复「原向」。路灯、栏杆、路肩、路基和标线随当前路线左右翻转，车流仍按原方向行驶。两条路线共用模板时可以分别设置。点「保存工程」记住每条路的方向。</p>
+<p><strong>匝道护墙。</strong>复制模板时把路面两侧的护墙一起框进来，让墙体沿模板全长连续。主路和匝道靠导流区的一侧都留出路侧宽度，工具会在斜纹宽端补齐封边。三维预览时检查护墙、斜纹和路缘白线。旧工程可以直接读取后重新预览。</p>
 <p>带路灯时，沿 Z 轴复制一个完整灯距，包含整根灯杆及相邻的灯头。方块小镇的路灯和电线杆以杆脚为中心一起旋转，灯头朝向沿用模板。Create 安山岩栏杆按人行道折线连接，在路口开口处留空。要替换旧版铺出的重复灯杆，先撤销原施工，或清除多余杆件后再铺设。</p>
 <p>接入已有 KRoads 道路时，先沿原路选取两端，弯道中间多加几个点，点「沿选点勘测既有路」。再新建支路接入，检查局部改铺范围。选好「存档」编号后按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存整个工程与模板，下次在同一维度选相同编号并点「读取工程」。</p>
 <p><a href="#top">回到教程开头</a></p>

@@ -140,6 +140,41 @@ public class RoadGameTests {
     private static Route road(int id,V center,Profile profile,V a,V b){
         return new Route(id,List.of(a.add(center),b.add(center)),profile,Flow.BOTH,false,false,false,0);
     }
+    @GameTest(template="empty",timeoutTicks=400,batch="roads62")
+    public static void rampParapets(GameTestHelper h){
+        var level=h.getLevel();
+        var anchor=h.absolutePos(new BlockPos(6550,130,8450));
+        V center=new V(anchor.getX()+.5,anchor.getY(),anchor.getZ()+.5);
+        var data=new HashMap<BlockPos,BlockState>();
+        for(int z=0;z<6;z++){
+            for(int x=1;x<=5;x++)data.put(new BlockPos(x,0,z),RoadTemplate.tile(false,false,x==1||x==5?125:0,0));
+            for(int x:new int[]{0,6}){
+                data.put(new BlockPos(x,0,z),Blocks.SMOOTH_STONE.defaultBlockState());
+                data.put(new BlockPos(x,1,z),Blocks.STONE_BRICKS.defaultBlockState());
+            }
+        }
+        data.put(new BlockPos(6,2,2),Blocks.SEA_LANTERN.defaultBlockState());
+        var template=new RoadTemplate(data,7,6);
+        var main=road(1,center,template.profile,new V(-80,0,0),new V(80,0,0)).profile(Profile.standard(11,1,false),1);
+        var branch=road(2,center,template.profile,new V(-60,-2,24),new V(0,0,6))
+            .profile(template.profile,1).options(Flow.FORWARD,false,true);
+        var design=new Design(List.of(main,branch),Map.of(),false,true,5);
+        var plan=RoadPlanner.plan(design);
+        h.assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        var blocks=RoadTemplate.resolve(plan,design,Map.of(1,template));
+        blocks.forEach((pos,state)->level.setBlock(pos,state,2));
+        int walls=0;
+        for(var b:plan.blocks()){
+            if(!b.modified())continue;
+            var above=new BlockPos(b.x(),b.y()+1,b.z());
+            boolean wall=level.getBlockState(above).is(Blocks.STONE_BRICKS);
+            h.assertTrue(wall==b.walk(),"parapet mismatch "+above);
+            if(wall)walls++;
+            h.assertTrue(!blocks.containsKey(above.above()),"isolated fixture in ramp "+above);
+        }
+        h.assertTrue(walls>100,"missing ramp verges");
+        h.succeed();
+    }
     @GameTest(template="empty",timeoutTicks=400,batch="roads60")
     public static void slopedMerge(GameTestHelper h){
         var level=h.getLevel();

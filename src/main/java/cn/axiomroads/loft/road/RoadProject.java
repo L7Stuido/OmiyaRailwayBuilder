@@ -145,11 +145,11 @@ public final class RoadProject {
     public record Node(Key key,V center,Join kind,List<ArmKey> arms,Settings settings) {}
     public record Issue(V at,String reason) {}
     public record Block(int x,int z,int top,int road,double along,double lateral,int material,int rotation,
-                        boolean walk, boolean modified) {
+                        boolean walk, boolean modified, boolean throughVerge) {
         public int y(){return Math.floorDiv(top-1,2);}
         public boolean half(){return (top&1)!=0;}
         public Block mark(int code,int facing){
-            return new Block(x,z,top,road,along,lateral,code,facing,walk,modified);
+            return new Block(x,z,top,road,along,lateral,code,facing,walk,modified,throughVerge);
         }
     }
     public record Plan(List<Block> blocks,List<Node> nodes,List<Issue> issues) {}

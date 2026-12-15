@@ -520,7 +520,7 @@ public final class RoadPlanner {
             road.add(part);
             outer.add(part.point(side*(edge+extra-.5)));
             double phase=sharedWidth>0&&along<0?2*span-d:d;
-            if((sharedWidth>0||d<settings.parallel()+settings.taper()*.65)&&phase%5<3)
+            if(d<3||(sharedWidth>0||d<settings.parallel()+settings.taper()*.65)&&phase%5<3)
                 divider.add(part.point(side*(edge-.5)));
             else {
                 surface.line(divider,125);
@@ -571,12 +571,15 @@ public final class RoadPlanner {
         }
         for(int i=1;i<connector.size();i++){
             var a=connector.get(i-1);var b=connector.get(i);
-            surface.strip(branch,a,b,true,localSide);
-            if(i<=first)surface.strip(branch,a,b,true,-localSide);
+            // Sections run towards the main road, even for a branch drawn
+            // outwards. Keep the template's left and right in route space.
+            if(away>0){a=a.reversed();b=b.reversed();}
+            surface.strip(branch,a,b,true,-localSide*away);
+            if(i<=first)surface.strip(branch,a,b,true,localSide*away);
         }
         surface.line(inside,125);
         outside.addAll(outer);
         surface.line(outside,125);
-        surface.gore(rim.subList(first,rim.size()),inside.subList(first,inside.size()),main);
+        surface.gore(rim.subList(first,rim.size()),inside.subList(first,inside.size()),main,side,branch,localSide*away);
     }
 }

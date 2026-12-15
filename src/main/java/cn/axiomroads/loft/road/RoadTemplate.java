@@ -16,6 +16,7 @@ public final class RoadTemplate {
     public final Profile profile;
     private final int min,base,period;
     private final Map<Long,List<Map.Entry<BlockPos,BlockState>>> slices=new HashMap<>();
+    private final Set<Long> wallLayers=new HashSet<>();
     private final Roadside roadside;
     private RoadTemplate reflected;
     public final Map<BlockPos,BlockState> source;
@@ -56,11 +57,17 @@ public final class RoadTemplate {
         }
         profile=new Profile(end-min+1,min,width-end-1,concrete,lines);
         roadside=new Roadside(min,end,base,period);
+        var counts=new HashMap<Long,Integer>();
         for(var entry:source.entrySet()){
             BlockPos p=entry.getKey();
             if(roadside.capture(p,entry.getValue(),source))continue;
+            if(p.getY()>base&&(p.getX()<min||p.getX()>end)&&!entry.getValue().is(Blocks.STRUCTURE_VOID))
+                counts.merge(key(p.getX(),p.getY()),1,Integer::sum);
             slices.computeIfAbsent(key(p.getX(),p.getZ()),ignored->new ArrayList<>()).add(entry);
         }
+        // A parapet repeats along the full template. Do not repeat isolated
+        // equipment or bridge a pedestrian opening when rebuilding a verge.
+        counts.forEach((layer,count)->{if(count==period)wallLayers.add(layer);});
     }
     int depth(){return period;}
     // Reflect the whole slice before capturing fixtures so that an off-centre
@@ -120,7 +127,8 @@ public final class RoadTemplate {
         for(var part:column){
             int y=part.getKey().getY()-base;
             var state=part.getValue();
-            if(y>0&&(b.modified()||crossing))continue;
+            if(y>0&&crossing)continue;
+            if(y>0&&b.modified()&&(!b.throughVerge()||!wallLayers.contains(key(x,part.getKey().getY()))))continue;
             if(y==0&&(!b.walk()&&code(state,true)>=0||crossing))continue;
             if(b.modified()&&!b.walk()&&y>=0)continue;
             if(state.is(Blocks.STRUCTURE_VOID))state=Blocks.AIR.defaultBlockState();
