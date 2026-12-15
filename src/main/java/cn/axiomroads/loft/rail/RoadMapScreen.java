@@ -68,7 +68,8 @@ public final class RoadMapScreen extends Screen {
         int id=list.size()+1;
         Route prev=list.isEmpty()?null:active();
         var profile=prev==null?Profile.standard(11,2,false):prev.profile();
-        list.add(new Route(id,start==null?List.of():List.of(start),profile,Flow.BOTH,true,false,false,prev==null?0:prev.template()));
+        list.add(new Route(id,start==null?List.of():List.of(start),profile,Flow.BOTH,true,false,false,
+            prev==null?0:prev.template(),prev!=null&&prev.mirrored()));
         client.index=list.size()-1;
         client.point=start==null?-1:0;
         selected=null;
@@ -329,6 +330,10 @@ public final class RoadMapScreen extends Screen {
             });
             head(g,"道路断面",0xff7bdbc0);
             pair(g,"读剪贴板",ACTION,this::importTemplate,"模板 "+a.template(),CHOICE,client.templates.isEmpty()?null:this::nextTemplate);
+            if(!a.existing())choice(g,"翻转模板  "+(a.mirrored()?"已镜像":"原向"),()->{
+                stripeIndex=Math.max(0,p.stripes().size()-1-stripeIndex);
+                replace(active().flipTemplate());
+            });
             number(g,"路面宽",p.width(),p.width()<=3?null:()->resize(p.width()-1,p.left(),p.right()),()->resize(p.width()+1,p.left(),p.right()));
             number(g,"-X路侧",p.left(),p.left()==0?null:()->resize(p.width(),p.left()-1,p.right()),()->resize(p.width(),p.left()+1,p.right()));
             number(g,"+X路侧",p.right(),p.right()==0?null:()->resize(p.width(),p.left(),p.right()-1),()->resize(p.width(),p.left(),p.right()+1));

@@ -26,14 +26,29 @@ public final class RoadProject {
         }
         public double half(){return width*.5;}
         public int verge(int side){return side<0?left:right;}
+        Profile mirror(){
+            var markings=stripes.reversed().stream()
+                .map(line->new Stripe(-line.offset(),line.pattern())).toList();
+            return new Profile(width,right,left,concrete,markings);
+        }
     }
     public record Route(int id, List<V> points, Profile profile, Flow flow, boolean curve, boolean highway,
-                        boolean existing, int template) {
+                        boolean existing, int template, boolean mirrored) {
         public Route { points=List.copyOf(points); }
-        public Route points(List<V> values){return new Route(id,values,profile,flow,curve,highway,existing,template);}
-        public Route profile(Profile value,int slot){return new Route(id,points,value,flow,curve,highway,existing,slot);}
+        public Route(int id,List<V> points,Profile profile,Flow flow,boolean curve,boolean highway,
+                     boolean existing,int template){
+            this(id,points,profile,flow,curve,highway,existing,template,false);
+        }
+        public Route points(List<V> values){return new Route(id,values,profile,flow,curve,highway,existing,template,mirrored);}
+        public Route profile(Profile value,int slot){
+            return new Route(id,points,value,flow,curve,highway,existing,slot,slot==template&&mirrored);
+        }
+        public Route flipTemplate(){
+            if(existing)return this;
+            return new Route(id,points,profile.mirror(),flow,curve,highway,false,template,!mirrored);
+        }
         public Route options(Flow direction,boolean smooth,boolean express){
-            return new Route(id,points,profile,direction,smooth,express,existing,template);
+            return new Route(id,points,profile,direction,smooth,express,existing,template,mirrored);
         }
         int travel(){return flow==Flow.REVERSE?-1:1;}
     }
@@ -64,7 +79,7 @@ public final class RoadProject {
             var remaining=new ArrayList<>(roads);
             Route removed=remaining.remove(index);
             if(remaining.isEmpty()){
-                Route first=new Route(1,List.of(),removed.profile,Flow.BOTH,true,false,false,removed.template);
+                Route first=new Route(1,List.of(),removed.profile,Flow.BOTH,true,false,false,removed.template,removed.mirrored);
                 return new Design(List.of(first),Map.of(),leftHand,halves,clearance);
             }
             return new Design(remaining,options,leftHand,halves,clearance).renumber();
@@ -78,7 +93,7 @@ public final class RoadProject {
                 int number=ordered.size()+1;
                 if(ids.put(route.id,number)!=null)throw new IllegalArgumentException("工程路线编号重复");
                 ordered.add(new Route(number,route.points,route.profile,route.flow,route.curve,
-                    route.highway,route.existing,route.template));
+                    route.highway,route.existing,route.template,route.mirrored));
             }
             Map<Key,Settings> junctions=new HashMap<>();
             options.forEach((key,settings)->{

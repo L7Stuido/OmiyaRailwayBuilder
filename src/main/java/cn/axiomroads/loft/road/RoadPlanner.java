@@ -10,6 +10,7 @@ import cn.axiomroads.loft.road.RoadJunctions.Link;
 public final class RoadPlanner {
     private record Cut(double start,double end) {}
     private final Map<RoadAxis,List<Cut>> cuts=new HashMap<>();
+    private final Map<RoadAxis,List<Ramp>> ramps=new LinkedHashMap<>();
     private final List<Runnable> rebuild=new ArrayList<>();
     private final Design design;
     private final RoadSurface surface;
@@ -26,6 +27,7 @@ public final class RoadPlanner {
                 default -> {}
             }
         }
+        planner.ramps.forEach(planner::planRamps);
         for(RoadAxis axis:axes)planner.normal(axis);
         planner.rebuild.forEach(Runnable::run);
         return planner.surface.finish(junctions.links.stream().map(Link::node).toList());
@@ -370,6 +372,13 @@ public final class RoadPlanner {
         });
     }
 
+    private record Ramp(Link link,int side,int along,int away,double start,double before,double end){
+        double low(){return Math.min(before,end);}
+        double high(){return Math.max(before,end);}
+        double width(){return link.node().settings().lane();}
+        Ramp to(double station){return new Ramp(link,side,along,away,start,before,station);}
+    }
+
     private void ramp(Link link){
         RoadAxis main=link.main(),branch=link.branch();
         Settings settings=link.node().settings();
@@ -387,95 +396,187 @@ public final class RoadPlanner {
         double start=t+away*connect;
         double end=s+span*along;
         double before=main.nearest(branch.at(start)).s();
-        if(end<0||end>main.length||connect<6||Math.abs(before-s)<3){
+        if(connect<6||(s-before)*along<3){
             surface.problem(main.at(s),"匝道空间不足，需平行及渐变段 "+(int)span+" 格");
             return;
         }
-        cut(main,before,end);
-        cut(branch,start,t);
-        rebuild.add(()->{
-            double edge=main.half(),width=settings.lane();
-            List<Section> road=new ArrayList<>(),connector=new ArrayList<>();
-            List<V> divider=new ArrayList<>(),outer=new ArrayList<>();
-            // The connector ends at s. Keep that exact section on both sides of
-            // the change in width, even when the approach length is fractional.
-            int approachCount=(int)Math.ceil(Math.abs(s-before)*3);
-            for(int i=0;i<approachCount;i++){
-                double u=before+(s-before)*i/approachCount;
-                var part=new Section(main.at(u),sectionDirection(main,u),u,-edge,edge,true);
-                road.add(part);
+        ramps.computeIfAbsent(main,ignored->new ArrayList<>()).add(new Ramp(link,side,along,away,start,before,end));
+    }
+
+    // Mainline cuts describe longitudinal extent only. Opposite verges are
+    // independent, and facing tapers on one verge can share an auxiliary lane.
+    private void planRamps(RoadAxis main,List<Ramp> ramps){
+        ramps.sort(Comparator.comparingDouble(r->r.link.s()));
+        var groups=new ArrayList<Ramp>();
+        for(int side:new int[]{-1,1}){
+            var same=ramps.stream().filter(r->r.side==side).toList();
+            for(int i=0;i<same.size();i++){
+                Ramp a=same.get(i);
+                if(i+1<same.size()){
+                    Ramp b=same.get(i+1);
+                    double distance=b.link.s()-a.link.s();
+                    if(a.along==1&&b.along==-1&&a.end>=b.end&&distance>=2
+                        &&a.link.node().kind()!=b.link.node().kind()){
+                        double mid=a.link.s()+distance*.5;
+                        double width=(a.width()+b.width())*.5;
+                        addRamp(groups,a.to(mid),width);
+                        addRamp(groups,b.to(mid),width);
+                        i++;
+                        continue;
+                    }
+                }
+                addRamp(groups,a,0);
+            }
+        }
+        groups.sort(Comparator.comparingDouble(Ramp::low));
+        for(int i=0;i<groups.size();){
+            double from=groups.get(i).low(),to=groups.get(i).high();
+            int first=i++;
+            while(i<groups.size()&&groups.get(i).low()<=to)to=Math.max(to,groups.get(i++).high());
+            cut(main,from,to);
+            var group=groups.subList(first,i);
+            double end=to;
+            rebuild.add(()->mainline(main,from,end,group));
+        }
+    }
+
+    private void addRamp(List<Ramp> group,Ramp ramp,double sharedWidth){
+        RoadAxis main=ramp.link.main();
+        if(ramp.end<0||ramp.end>main.length){
+            int span=(int)Math.ceil(Math.abs(ramp.end-ramp.link.s()));
+            surface.problem(main.at(ramp.link.s()),"匝道空间不足，需平行及渐变段 "+span+" 格");
+            return;
+        }
+        for(Ramp other:group){
+            if(other.side!=ramp.side)continue;
+            double start=Math.max(other.low(),ramp.low());
+            if(Math.min(other.high(),ramp.high())-start>1)
+                surface.problem(main.at(start),"同侧匝道接入区重叠，请移动接点或缩短平行及渐变段");
+        }
+        group.add(ramp);
+        cut(ramp.link.branch(),ramp.start,ramp.link.t());
+        rebuild.add(()->buildRamp(ramp,sharedWidth));
+    }
+
+    private List<Section> mainSections(RoadAxis main,double from,double to){
+        var road=new ArrayList<Section>();
+        int count=Math.max(1,(int)Math.ceil((to-from)*3));
+        for(int i=0;i<=count;i++){
+            double u=from+(to-from)*i/count;
+            road.add(new Section(main.at(u),sectionDirection(main,u),u,-main.half(),main.half(),true));
+        }
+        return road;
+    }
+    private void mainline(RoadAxis main,double from,double to,List<Ramp> group){
+        var road=mainSections(main,from,to);
+        pavement(main,road,false);
+        for(Stripe stripe:main.route.profile().stripes()){
+            if(Math.abs(stripe.offset())<main.half()-.6)stripe(main,road,stripe);
+        }
+        // The ramp owns the edge stripe and curb only on its own side.
+        for(int side:new int[]{-1,1}){
+            double cursor=from;
+            for(Ramp ramp:group)if(ramp.side==side){
+                freeEdge(main,side,cursor,ramp.low());
+                cursor=Math.max(cursor,ramp.high());
+            }
+            freeEdge(main,side,cursor,to);
+        }
+    }
+    private void freeEdge(RoadAxis main,int side,double from,double to){
+        if(to-from<1e-6)return;
+        var road=mainSections(main,from,to);
+        for(int i=1;i<road.size();i++)surface.strip(main,road.get(i-1),road.get(i),true,side);
+        for(Stripe stripe:main.route.profile().stripes()){
+            if(stripe.offset()*side>=main.half()-.6)stripe(main,road,stripe);
+        }
+    }
+    private void buildRamp(Ramp ramp,double sharedWidth){
+        Link link=ramp.link;
+        RoadAxis main=link.main(),branch=link.branch();
+        Settings settings=link.node().settings();
+        int side=ramp.side,along=ramp.along,away=ramp.away;
+        double s=link.s(),t=link.t(),before=ramp.before,start=ramp.start;
+        double span=Math.abs(ramp.end-s);
+        double edge=main.half(),width=settings.lane();
+        List<Section> road=new ArrayList<>(),connector=new ArrayList<>();
+        List<V> divider=new ArrayList<>(),outer=new ArrayList<>();
+        // The connector ends at s. Keep that exact section on both sides of
+        // the change in width, even when the approach length is fractional.
+        int approachCount=(int)Math.ceil(Math.abs(s-before)*3);
+        for(int i=0;i<approachCount;i++){
+            double u=before+(s-before)*i/approachCount;
+            var part=new Section(main.at(u),sectionDirection(main,u),u,-edge,edge,true);
+            road.add(part);
+            divider.add(part.point(side*(edge-.5)));
+        }
+        road.add(new Section(main.at(s),sectionDirection(main,s),s,-edge,edge,true));
+        int n=(int)Math.ceil(span*3);
+        for(int i=0;i<=n;i++){
+            double d=span*i/n,u=s+d*along;
+            double extra=sharedWidth>0?width+(sharedWidth-width)*ease(d/span)
+                :width*(1-ease((d-settings.parallel())/settings.taper()));
+            var part=new Section(main.at(u),sectionDirection(main,u),u,-edge+Math.min(0,side*extra),edge+Math.max(0,side*extra),true);
+            road.add(part);
+            outer.add(part.point(side*(edge+extra-.5)));
+            double phase=sharedWidth>0&&along<0?2*span-d:d;
+            if((sharedWidth>0||d<settings.parallel()+settings.taper()*.65)&&phase%5<3)
                 divider.add(part.point(side*(edge-.5)));
+            else {
+                surface.line(divider,125);
+                divider=new ArrayList<>();
             }
-            road.add(new Section(main.at(s),sectionDirection(main,s),s,-edge,edge,true));
-            int n=(int)Math.ceil(span*3);
-            for(int i=0;i<=n;i++){
-                double d=span*i/n,u=s+d*along;
-                double extra=width*(1-ease((d-settings.parallel())/settings.taper()));
-                var part=new Section(main.at(u),sectionDirection(main,u),u,-edge+Math.min(0,side*extra),edge+Math.max(0,side*extra),true);
-                road.add(part);
-                outer.add(part.point(side*(edge+extra-.5)));
-                if(d<settings.parallel()+settings.taper()*.65&&d%5<3)divider.add(part.point(side*(edge-.5)));
-                else {
-                    surface.line(divider,125);
-                    divider=new ArrayList<>();
-                }
+        }
+        surface.line(divider,125);
+        V p=branch.at(start),q=main.at(s).add(side(sectionDirection(main,s)).mul(side*(edge+width*.5)));
+        double handle=p.sub(q).horizontal()/3;
+        V u=p.add(branch.at(start-away).sub(p).mul(handle));
+        V v=q.add(main.at(s-along).sub(main.at(s)).mul(handle));
+        int localSide=side*along;
+        List<V> inside=new ArrayList<>(),outside=new ArrayList<>(),rim=new ArrayList<>();
+        int first=0;
+        double goreStart=before;
+        for(int i=0;i<=96;i++){
+            double f=i/96.;
+            V pos=bezier(p,u,v,q,f);
+            V dir;
+            if(i==0)dir=sectionDirection(branch,start).mul(-away);
+            else if(i==96)dir=sectionDirection(main,s).mul(along);
+            else dir=flat(bezier(p,u,v,q,f+.001).sub(bezier(p,u,v,q,f-.001))).unit();
+            double reach=branch.half()+(width*.5-branch.half())*ease(f);
+            V inner=pos.add(side(dir).mul(-localSide*(reach-.5)));
+            double station=Math.clamp(main.nearest(inner).s(),Math.min(before,s),Math.max(before,s));
+            V border=main.at(station).add(side(sectionDirection(main,station)).mul(side*(edge-.5)));
+            rim.add(border);
+            // Follow the main grade as the two edges converge. Keep one
+            // continuous interval back from the nose, including on slopes.
+            double gap=inner.sub(border).horizontal();
+            double blend=ease(f*2)*ease((4-gap)/3);
+            pos=atY(pos,pos.y()+(border.y()-pos.y())*blend);
+            if(gap>width*2.5+.5){
+                first=i;
+                goreStart=station;
             }
-            surface.line(divider,125);
-            pavement(main,road,false);
-            for(var stripe:main.route.profile().stripes()){
-                if(stripe.offset()*side>=edge-.6)continue;
-                stripe(main,road,stripe);
-            }
-            V p=branch.at(start),q=main.at(s).add(side(sectionDirection(main,s)).mul(side*(edge+width*.5)));
-            double handle=p.sub(q).horizontal()/3;
-            V u=p.add(branch.at(start-away).sub(p).mul(handle));
-            V v=q.add(main.at(s-along).sub(main.at(s)).mul(handle));
-            int localSide=side*along;
-            List<V> inside=new ArrayList<>(),outside=new ArrayList<>(),rim=new ArrayList<>();
-            int first=0;
-            double goreStart=before;
-            for(int i=0;i<=96;i++){
-                double f=i/96.;
-                V pos=bezier(p,u,v,q,f);
-                V dir;
-                if(i==0)dir=sectionDirection(branch,start).mul(-away);
-                else if(i==96)dir=sectionDirection(main,s).mul(along);
-                else dir=flat(bezier(p,u,v,q,f+.001).sub(bezier(p,u,v,q,f-.001))).unit();
-                double reach=branch.half()+(width*.5-branch.half())*ease(f);
-                V inner=pos.add(side(dir).mul(-localSide*(reach-.5)));
-                double station=Math.clamp(main.nearest(inner).s(),Math.min(before,s),Math.max(before,s));
-                V border=main.at(station).add(side(sectionDirection(main,station)).mul(side*(edge-.5)));
-                rim.add(border);
-                // Follow the main grade as the two edges converge. Keep one
-                // continuous interval back from the nose, including on slopes.
-                double gap=inner.sub(border).horizontal();
-                double blend=ease(f*2)*ease((4-gap)/3);
-                pos=atY(pos,pos.y()+(border.y()-pos.y())*blend);
-                if(gap>width*2.5+.5){
-                    first=i;
-                    goreStart=station;
-                }
-                var section=new Section(pos,dir,start+(t-start)*f,-reach,reach,true);
-                connector.add(section);
-                inside.add(section.point(-localSide*(reach-.5)));
-                outside.add(section.point(localSide*(reach-.5)));
-            }
-            pavement(branch,connector,false);
-            for(int i=1;i<road.size();i++){
-                var a=road.get(i-1);var b=road.get(i);
-                surface.strip(main,a,b,true,-side);
-                if((a.station()-s)*along>=0||(a.station()-goreStart)*along<0)
-                    surface.strip(main,a,b,true,side);
-            }
-            for(int i=1;i<connector.size();i++){
-                var a=connector.get(i-1);var b=connector.get(i);
-                surface.strip(branch,a,b,true,localSide);
-                if(i<=first)surface.strip(branch,a,b,true,-localSide);
-            }
-            surface.line(inside,125);
-            outside.addAll(outer);
-            surface.line(outside,125);
-            surface.gore(rim.subList(first,rim.size()),inside.subList(first,inside.size()),main);
-        });
+            var section=new Section(pos,dir,start+(t-start)*f,-reach,reach,true);
+            connector.add(section);
+            inside.add(section.point(-localSide*(reach-.5)));
+            outside.add(section.point(localSide*(reach-.5)));
+        }
+        pavement(branch,connector,false);
+        for(int i=1;i<road.size();i++){
+            var a=road.get(i-1);var b=road.get(i);
+            if((a.station()-s)*along>=0)surface.strip(main,a,b,false,0);
+            if((a.station()-s)*along>=0||(a.station()-goreStart)*along<0)
+                surface.strip(main,a,b,true,side);
+        }
+        for(int i=1;i<connector.size();i++){
+            var a=connector.get(i-1);var b=connector.get(i);
+            surface.strip(branch,a,b,true,localSide);
+            if(i<=first)surface.strip(branch,a,b,true,-localSide);
+        }
+        surface.line(inside,125);
+        outside.addAll(outer);
+        surface.line(outside,125);
+        surface.gore(rim.subList(first,rim.size()),inside.subList(first,inside.size()),main);
     }
 }

@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -16,6 +17,7 @@ public final class RoadTemplate {
     private final int min,base,period;
     private final Map<Long,List<Map.Entry<BlockPos,BlockState>>> slices=new HashMap<>();
     private final Roadside roadside;
+    private RoadTemplate reflected;
     public final Map<BlockPos,BlockState> source;
 
     public RoadTemplate(Map<BlockPos,BlockState> data,int width,int depth){
@@ -61,6 +63,23 @@ public final class RoadTemplate {
         }
     }
     int depth(){return period;}
+    // Reflect the whole slice before capturing fixtures so that an off-centre
+    // lamp head still points at its own pole. Only the source is serialized.
+    private RoadTemplate mirrored(){
+        if(reflected!=null)return reflected;
+        int width=profile.left()+profile.width()+profile.right();
+        var blocks=new HashMap<BlockPos,BlockState>();
+        source.forEach((pos,state)->{
+            var target=new BlockPos(width-1-pos.getX(),pos.getY(),pos.getZ());
+            var other=state.mirror(Mirror.FRONT_BACK);
+            var facing=BlockStateProperties.HORIZONTAL_FACING;
+            if(state.hasProperty(facing)&&other.hasProperty(facing))
+                other=other.setValue(facing,Mirror.FRONT_BACK.mirror(state.getValue(facing)));
+            blocks.put(target,other);
+        });
+        reflected=new RoadTemplate(blocks,width,period);
+        return reflected;
+    }
     static String id(BlockState state){return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();}
     static int code(BlockState state,boolean wool){
         if(state==null||state.isAir())return -1;
@@ -112,7 +131,12 @@ public final class RoadTemplate {
 
     public static Map<BlockPos,BlockState> resolve(Plan plan,Design design,Map<Integer,RoadTemplate> templates){
         var routes=new HashMap<Integer,Route>();
-        for(Route r:design.roads())routes.put(r.id(),r);
+        var sections=new HashMap<Integer,RoadTemplate>();
+        for(Route r:design.roads()){
+            routes.put(r.id(),r);
+            var section=templates.get(r.template());
+            if(section!=null)sections.put(r.id(),r.mirrored()?section.mirrored():section);
+        }
         var states=new LinkedHashMap<BlockPos,BlockState>();
         var verges=new HashMap<Integer,Map<Long,Block>>();
         var crossings=new HashSet<Long>();
@@ -122,7 +146,7 @@ public final class RoadTemplate {
         for(Block b:plan.blocks()){
             Route r=routes.get(b.road());
             var pos=new BlockPos(b.x(),b.y(),b.z());
-            var template=templates.get(r.template());
+            var template=sections.get(r.id());
             boolean crossing=b.walk()&&crossings.contains(key(b.x(),b.z()));
             if(b.walk()){
                 var slab=Blocks.SMOOTH_STONE_SLAB.defaultBlockState();
@@ -144,7 +168,7 @@ public final class RoadTemplate {
         }
         for(var route:design.roads()){
             var verge=verges.get(route.id());
-            if(verge!=null)templates.get(route.template()).roadside.place(new RoadAxis(route),verge,states);
+            if(verge!=null)sections.get(route.id()).roadside.place(new RoadAxis(route),verge,states);
         }
         Roadside.connectBars(states);
         if(states.size()>2_000_000)throw new IllegalArgumentException("超过 Axiom 放样容量，请分段施工");

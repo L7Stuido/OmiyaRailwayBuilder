@@ -96,6 +96,47 @@ public class RoadGameTests {
     private static double distance(RoadAxis axis,BlockPos pos){
         return axis.nearest(new V(pos.getX()+.5,pos.getY(),pos.getZ()+.5)).distance();
     }
+    @GameTest(template="empty",timeoutTicks=400,batch="roads61")
+    public static void flipOneRoad(GameTestHelper h)throws Exception{
+        var registry=BuiltInRegistries.BLOCK;
+        var lamp=registry.get(ResourceLocation.parse("yuushya:road_light"));
+        var pole=registry.get(ResourceLocation.parse("yuushya:utility_pole"));
+        var facing=BlockStateProperties.HORIZONTAL_FACING;
+        var data=new HashMap<BlockPos,BlockState>();
+        for(int z=0;z<12;z++){
+            for(int x=0;x<5;x++)data.put(new BlockPos(x,0,z),RoadTemplate.tile(false,false,x==1?125:0,0));
+            data.put(new BlockPos(5,0,z),Blocks.SMOOTH_STONE.defaultBlockState());
+        }
+        if(lamp!=Blocks.AIR){
+            for(int y=1;y<=6;y++)data.put(new BlockPos(5,y,3),pole.defaultBlockState());
+            data.put(new BlockPos(4,7,3),lamp.defaultBlockState().setValue(facing,Direction.EAST));
+        }
+        var template=new RoadTemplate(data,6,12);
+        var origin=h.absolutePos(new BlockPos(6820,130,8350));
+        var center=new V(origin.getX()+.5,origin.getY(),origin.getZ()+.5);
+        var normal=road(1,center,template.profile,new V(0,0,0),new V(0,0,32)).profile(template.profile,1);
+        var flipped=road(2,center,template.profile,new V(20,0,0),new V(20,0,32)).profile(template.profile,1).flipTemplate();
+        var design=new Design(List.of(normal,flipped),Map.of(),false,true,5);
+        var file=Files.createTempFile("road-mirror",".nbt");
+        try{
+            RoadFile.save(file,"test",new RoadFile.Project(design,Map.of(1,template)));
+            var project=RoadFile.load(file,"test");
+            h.assertTrue(design.equals(project.design()),"lost template direction");
+            var plan=RoadPlanner.plan(project.design());
+            h.assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+            var blocks=RoadTemplate.resolve(plan,project.design(),project.templates());
+            for(int side:new int[]{1,-1}){
+                BlockPos base=origin.offset(side==1?0:20,-1,3);
+                h.assertTrue(blocks.get(base.offset(side*3,0,0)).is(Blocks.SMOOTH_STONE),"wrong sidewalk");
+                h.assertTrue(blocks.get(base.offset(-side,0,0))==RoadTemplate.tile(false,false,125,0),"wrong stripe");
+                if(lamp==Blocks.AIR)continue;
+                var head=blocks.get(base.offset(side*2,7,0));
+                h.assertTrue(head.is(lamp)&&head.getValue(facing)==(side==1?Direction.EAST:Direction.WEST),"wrong lamp");
+                h.assertTrue(blocks.get(base.offset(side*3,6,0)).is(pole),"wrong support");
+            }
+        }finally{Files.deleteIfExists(file);}
+        h.succeed();
+    }
     private static Route road(int id,V center,Profile profile,V a,V b){
         return new Route(id,List.of(a.add(center),b.add(center)),profile,Flow.BOTH,false,false,false,0);
     }

@@ -153,6 +153,54 @@ class RoadNetworkTest {
         assertEquals(128,at(result,80,0).top());
         assertEquals(128,at(result,-80,0).top());
     }
+    @Test void opposingSidesRebuildOnlyTheirOwnRampMarkings(){
+        var profile=Profile.standard(5,1,false);
+        var merge=route(2,p(-60,24),p(0,6)).profile(profile,0).options(Flow.FORWARD,false,true);
+        var exit=route(3,p(-10,-6),p(-70,-24)).profile(profile,0).options(Flow.FORWARD,false,true);
+        var plan=build(main(),merge,exit);
+        assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        for(int x=1;x<14;x++){
+            assertEquals(113,at(plan,x,0).material());
+            for(int side:new int[]{-1,1}){
+                assertEquals(125,at(plan,x,side*9).material());
+                assertTrue(at(plan,x,side*10).walk());
+                assertFalse(at(plan,x,side*8).walk());
+            }
+        }
+        for(int z:new int[]{-5,5})
+            assertTrue(java.util.stream.IntStream.range(0,14).anyMatch(x->at(plan,x,z).material()==0));
+    }
+    @Test void adjacentMergeAndExitShareOneAuxiliaryLane(){
+        var profile=Profile.standard(5,1,false);
+        var merge=route(2,p(-93,24),p(-33,6)).profile(profile,0).options(Flow.FORWARD,false,true);
+        var exit=route(3,p(33,6),p(93,24)).profile(profile,0).options(Flow.FORWARD,false,true);
+        var plan=build(main(),merge,exit);
+        assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        for(int x=-32;x<=32;x++){
+            assertEquals(125,at(plan,x,9).material());
+            assertTrue(at(plan,x,10).walk());
+            // The gore's corner tile projects one cell beyond each nose.
+            for(int z=6;z<=8;z++){
+                var b=at(plan,x,z);
+                assertFalse(b.walk());
+                if(Math.abs(x)<32||z>6)assertEquals(0,b.material(),b.toString());
+            }
+        }
+        var other=exit.points(List.of(p(-75,24),p(-15,6)));
+        assertTrue(build(main(),merge,other).issues().stream().anyMatch(i->i.reason().contains("同侧匝道")));
+    }
+    @Test void flippingAnEditedProfilePreservesTravelAndRouteHistory(){
+        var line=new Stripe(2,List.of(125,0,125));
+        var original=main().profile(new Profile(7,1,3,false,List.of(line)),2).options(Flow.REVERSE,true,true);
+        var flipped=original.flipTemplate();
+        assertTrue(flipped.mirrored());
+        assertEquals(new Profile(7,3,1,false,List.of(new Stripe(-2,line.pattern()))),flipped.profile());
+        assertEquals(original.points(),flipped.points());
+        assertEquals(original.flow(),flipped.flow());
+        assertEquals(original,flipped.flipTemplate());
+        assertTrue(flipped.points(original.points()).profile(flipped.profile(),2).mirrored());
+        assertFalse(flipped.profile(Profile.standard(5,0,false),3).mirrored());
+    }
     @Test void slopingDiagonalGoreIsContinuousAndPavedThroughTheNose(){
         for(int angle:new int[]{-12,0,20,40,90,151,221,301}){
             double theta=Math.toRadians(angle);
