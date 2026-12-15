@@ -16,6 +16,20 @@ class RoadNetworkTest {
         return plan.blocks().stream().filter(b->b.x()==x&&b.z()==z).findFirst().orElseThrow(()->new AssertionError("hole "+x+","+z));
     }
     static Route main(){return route(1,p(-80,0),p(80,0));}
+    @Test void extendingBeforeP1PreservesDirectionAndExistingJunctionSettings(){
+        var first=route(1,p(0,0),p(90,0)).options(Flow.REVERSE,false,false);
+        var other=route(2,p(-40,60),p(-40,-60),p(40,-60),p(40,60));
+        var custom=new Settings(Join.CROSS,6,20,16,3,false,Map.of(new ArmKey(1,1),Turn.RESERVED));
+        var design=new Design(List.of(first,other),Map.of(new Key(1,2,0),custom),false,true,5);
+        var changed=design.extend(0,p(-90,0),true).extend(0,p(-120,0),true).extend(0,p(120,0),false);
+        assertEquals(List.of(p(-120,0),p(-90,0),p(0,0),p(90,0),p(120,0)),changed.roads().getFirst().points());
+        assertEquals(Flow.REVERSE,changed.roads().getFirst().flow());
+        assertEquals(Map.of(new Key(1,2,1),custom),changed.options());
+        var nodes=RoadPlanner.plan(changed).nodes();
+        assertEquals(Settings.defaults(),nodes.getFirst().settings());
+        assertEquals(custom,nodes.getLast().settings());
+        assertEquals(2,design.roads().getFirst().points().size());
+    }
     @Test void renumberAndDeletePreserveJunctionsOnSurvivingRoads(){
         var original=new Design(List.of(route(3,p(-60,0),p(60,0)),route(4,p(0,0),p(0,50)),
             route(5,p(30,-40),p(30,40))),Map.of(
@@ -138,6 +152,48 @@ class RoadNetworkTest {
         assertTrue(result.issues().isEmpty(),result.issues().toString());
         assertEquals(128,at(result,80,0).top());
         assertEquals(128,at(result,-80,0).top());
+    }
+    @Test void slopingDiagonalGoreIsContinuousAndPavedThroughTheNose(){
+        for(int angle:new int[]{-12,0,20,40,90,151,221,301}){
+            double theta=Math.toRadians(angle);
+            V along=new V(Math.cos(theta),0,Math.sin(theta));
+            V out=side(along).mul(-1);
+            V center=new V(.5,-55.5,.5);
+            var main=route(1,center.sub(along.mul(80)),center.add(along.mul(80)))
+                .profile(Profile.standard(17,1,false),0);
+            for(int offset:new int[]{20,24,32}){
+                var ramp=route(2,atY(center.sub(along.mul(60)).add(out.mul(offset)),-57.5),center.add(out.mul(9)))
+                    .profile(Profile.standard(5,1,false),0).options(Flow.FORWARD,false,true);
+                Plan plan=build(main,ramp);
+                assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+                Map<Long,Block> cells=new HashMap<>();
+                Set<Long> paint=new HashSet<>();
+                for(var b:plan.blocks()){
+                    long k=key(b.x(),b.z());
+                    cells.put(k,b);
+                    if(b.material()!=0&&b.material()!=106&&b.material()!=125&&b.material()!=113&&b.material()!=117)
+                        paint.add(k);
+                }
+                assertTrue(paint.size()>36,"short gore at "+angle);
+                var queue=new ArrayDeque<Long>();
+                queue.add(paint.iterator().next());
+                while(!queue.isEmpty()){
+                    long k=queue.remove();
+                    if(!paint.remove(k))continue;
+                    Block b=cells.get(k);
+                    for(var direction:Facing.values())queue.add(key(b.x()+direction.dx,b.z()+direction.dz));
+                }
+                assertTrue(paint.isEmpty(),"detached gore at "+angle);
+                for(int i=0;i<=20;i++){
+                    for(double distance=7;distance<=10;distance+=.25){
+                        var at=center.sub(along.mul(i)).add(out.mul(distance));
+                        var block=cells.get(key(grid(at.x()),grid(at.z())));
+                        assertNotNull(block,"hole at "+at);
+                        assertFalse(block.walk(),"curb at "+at);
+                    }
+                }
+            }
+        }
     }
     @Test void mergePreservesTemplateDashesAcrossTheRebuiltMainRoad(){
         Stripe dashes=new Stripe(2,List.of(125,125,125,0,0));

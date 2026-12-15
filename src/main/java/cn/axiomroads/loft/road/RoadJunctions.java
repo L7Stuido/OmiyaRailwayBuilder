@@ -12,6 +12,45 @@ final class RoadJunctions {
     final List<Link> links=new ArrayList<>();
     final List<Issue> issues=new ArrayList<>();
 
+    // Keys are ordinal along the first route. A new span can precede an
+    // existing crossing even when it belongs to the second route of a pair.
+    static Design retainSettings(Design before,Design after,int id){
+        var old=affected(before,id);
+        var available=affected(after,id);
+        var settings=new HashMap<>(before.options());
+        settings.keySet().removeIf(k->k.first()==id||k.second()==id);
+        for(Node node:old){
+            Key key=node.key();
+            if(!before.options().containsKey(key))continue;
+            Node match=available.stream()
+                .filter(n->n.key().first()==key.first()&&n.key().second()==key.second())
+                .min(Comparator.comparingDouble(n->n.center().distance(node.center()))).orElse(null);
+            if(match!=null){
+                settings.put(match.key(),node.settings());
+                available.remove(match);
+            }
+        }
+        return new Design(after.roads(),settings,after.leftHand(),after.halves(),after.clearance());
+    }
+    private static List<Node> affected(Design design,int id){
+        var ids=new HashSet<Integer>();
+        for(Key key:design.options().keySet()){
+            if(key.first()==id)ids.add(key.second());
+            if(key.second()==id)ids.add(key.first());
+        }
+        var route=design.roads().stream().filter(r->r.id()==id).findFirst().orElseThrow();
+        if(route.points().size()<2)return new ArrayList<>();
+        var axis=new RoadAxis(route);
+        var junctions=new RoadJunctions(design,List.of());
+        for(var other:design.roads()){
+            if(!ids.contains(other.id())||other.points().size()<2)continue;
+            if(other.id()==id)junctions.intersections(axis,axis);
+            else if(other.id()<id)junctions.intersections(new RoadAxis(other),axis);
+            else junctions.intersections(axis,new RoadAxis(other));
+        }
+        return new ArrayList<>(junctions.links.stream().map(Link::node).toList());
+    }
+
     RoadJunctions(Design design,List<RoadAxis> axes){
         this.design=design;
         for(int i=0;i<axes.size();i++)for(int j=i;j<axes.size();j++){

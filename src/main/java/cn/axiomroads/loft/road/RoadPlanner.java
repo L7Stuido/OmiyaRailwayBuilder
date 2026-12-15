@@ -61,7 +61,7 @@ public final class RoadPlanner {
         for(int i=0;i<=count;i++){
             if((i&255)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
             double s=from+(to-from)*i/count;
-            V dir=flat(axis.at(Math.min(axis.length,s+.5)).sub(axis.at(Math.max(0,s-.5)))).unit();
+            V dir=sectionDirection(axis,s);
             double extend=(i==0&&from==0)?-.5:(i==count&&to==axis.length)?.5:0;
             section.add(new Section(axis.at(s).add(dir.mul(extend)),dir,s,-axis.half(),axis.half(),false));
             if(section.size()>=4096){
@@ -71,6 +71,9 @@ public final class RoadPlanner {
             }
         }
         flush(axis,section);
+    }
+    private static V sectionDirection(RoadAxis axis,double s){
+        return flat(axis.at(Math.min(axis.length,s+.5)).sub(axis.at(Math.max(0,s-.5)))).unit();
     }
     private void flush(RoadAxis axis,List<Section> list){
         if(list.size()>1){
@@ -393,22 +396,22 @@ public final class RoadPlanner {
         rebuild.add(()->{
             double edge=main.half(),width=settings.lane();
             List<Section> road=new ArrayList<>(),connector=new ArrayList<>();
-            List<V> divider=new ArrayList<>(),outer=new ArrayList<>(),gore=new ArrayList<>();
+            List<V> divider=new ArrayList<>(),outer=new ArrayList<>();
             // The connector ends at s. Keep that exact section on both sides of
             // the change in width, even when the approach length is fractional.
             int approachCount=(int)Math.ceil(Math.abs(s-before)*3);
             for(int i=0;i<approachCount;i++){
                 double u=before+(s-before)*i/approachCount;
-                var part=new Section(main.at(u),main.dir(u),u,-edge,edge,true);
+                var part=new Section(main.at(u),sectionDirection(main,u),u,-edge,edge,true);
                 road.add(part);
                 divider.add(part.point(side*(edge-.5)));
             }
-            road.add(new Section(main.at(s),main.dir(s),s,-edge,edge,true));
+            road.add(new Section(main.at(s),sectionDirection(main,s),s,-edge,edge,true));
             int n=(int)Math.ceil(span*3);
             for(int i=0;i<=n;i++){
                 double d=span*i/n,u=s+d*along;
                 double extra=width*(1-ease((d-settings.parallel())/settings.taper()));
-                var part=new Section(main.at(u),main.dir(u),u,-edge+Math.min(0,side*extra),edge+Math.max(0,side*extra),true);
+                var part=new Section(main.at(u),sectionDirection(main,u),u,-edge+Math.min(0,side*extra),edge+Math.max(0,side*extra),true);
                 road.add(part);
                 outer.add(part.point(side*(edge+extra-.5)));
                 if(d<settings.parallel()+settings.taper()*.65&&d%5<3)divider.add(part.point(side*(edge-.5)));
@@ -419,49 +422,60 @@ public final class RoadPlanner {
             }
             surface.line(divider,125);
             pavement(main,road,false);
-            for(int i=1;i<road.size();i++){
-                var a=road.get(i-1);var b=road.get(i);
-                surface.strip(main,a,b,true,-side);
-                if((a.station()-s)*along>=0)surface.strip(main,a,b,true,side);
-            }
             for(var stripe:main.route.profile().stripes()){
                 if(stripe.offset()*side>=edge-.6)continue;
                 stripe(main,road,stripe);
             }
-            V p=branch.at(start),q=main.offset(s,side*(edge+width*.5));
+            V p=branch.at(start),q=main.at(s).add(side(sectionDirection(main,s)).mul(side*(edge+width*.5)));
             double handle=p.sub(q).horizontal()/3;
             V u=p.add(branch.at(start-away).sub(p).mul(handle));
             V v=q.add(main.at(s-along).sub(main.at(s)).mul(handle));
             int localSide=side*along;
-            List<V> inside=new ArrayList<>(),outside=new ArrayList<>();
+            List<V> inside=new ArrayList<>(),outside=new ArrayList<>(),rim=new ArrayList<>();
+            int first=0;
+            double goreStart=before;
             for(int i=0;i<=96;i++){
                 double f=i/96.;
                 V pos=bezier(p,u,v,q,f);
                 V dir;
-                if(i==0)dir=branch.dir(start).mul(-away);
-                else if(i==96)dir=main.dir(s).mul(along);
+                if(i==0)dir=sectionDirection(branch,start).mul(-away);
+                else if(i==96)dir=sectionDirection(main,s).mul(along);
                 else dir=flat(bezier(p,u,v,q,f+.001).sub(bezier(p,u,v,q,f-.001))).unit();
                 double reach=branch.half()+(width*.5-branch.half())*ease(f);
+                V inner=pos.add(side(dir).mul(-localSide*(reach-.5)));
+                double station=Math.clamp(main.nearest(inner).s(),Math.min(before,s),Math.max(before,s));
+                V border=main.at(station).add(side(sectionDirection(main,station)).mul(side*(edge-.5)));
+                rim.add(border);
+                // Follow the main grade as the two edges converge. Keep one
+                // continuous interval back from the nose, including on slopes.
+                double gap=inner.sub(border).horizontal();
+                double blend=ease(f*2)*ease((4-gap)/3);
+                pos=atY(pos,pos.y()+(border.y()-pos.y())*blend);
+                if(gap>width*2.5+.5){
+                    first=i;
+                    goreStart=station;
+                }
                 var section=new Section(pos,dir,start+(t-start)*f,-reach,reach,true);
                 connector.add(section);
                 inside.add(section.point(-localSide*(reach-.5)));
                 outside.add(section.point(localSide*(reach-.5)));
             }
             pavement(branch,connector,false);
-            for(int i=1;i<connector.size();i++)surface.strip(branch,connector.get(i-1),connector.get(i),true,localSide);
+            for(int i=1;i<road.size();i++){
+                var a=road.get(i-1);var b=road.get(i);
+                surface.strip(main,a,b,true,-side);
+                if((a.station()-s)*along>=0||(a.station()-goreStart)*along<0)
+                    surface.strip(main,a,b,true,side);
+            }
+            for(int i=1;i<connector.size();i++){
+                var a=connector.get(i-1);var b=connector.get(i);
+                surface.strip(branch,a,b,true,localSide);
+                if(i<=first)surface.strip(branch,a,b,true,-localSide);
+            }
             surface.line(inside,125);
             outside.addAll(outer);
             surface.line(outside,125);
-            for(V point:inside){
-                var near=main.nearest(point);
-                if(near.distance()<=edge+width*2.5&&Math.abs(point.y()-near.position().y())<=.24)gore.add(point);
-            }
-            if(gore.size()>2){
-                double initial=main.nearest(gore.getFirst()).s();
-                for(double d=0;d<=Math.abs(initial-s);d+=.4)
-                    gore.add(main.offset(s-d*along,side*(edge-.5)));
-                surface.gore(gore,main,s);
-            }
+            surface.gore(rim.subList(first,rim.size()),inside.subList(first,inside.size()),main);
         });
     }
 }

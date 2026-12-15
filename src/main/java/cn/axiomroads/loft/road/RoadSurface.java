@@ -1,9 +1,9 @@
 package cn.axiomroads.loft.road;
 
 import cn.axiomroads.loft.core.GridLine;
+import cn.axiomroads.loft.core.RoadConnections;
 import cn.axiomroads.loft.core.RailPath.V;
 import cn.axiomroads.loft.core.RoadPlan;
-import static cn.axiomroads.loft.core.RoadConnections.opposite;
 import java.util.*;
 import static cn.axiomroads.loft.road.RoadProject.*;
 
@@ -256,20 +256,49 @@ final class RoadSurface {
         return b.z>a.z?RoadPlan.Facing.SOUTH:RoadPlan.Facing.NORTH;
     }
 
-    // A filled unit square contributes one corner to each of its four surrounding blocks.
-    // Match all four edges, including the half-stripes on the sides of KRoads frame tiles.
-    void gore(List<V> polygon,RoadAxis axis,double station){
-        fill(polygon,axis,station,axis,station,0,true);
+    // KRoads tiles share paint at grid vertices. Rasterize the space between
+    // both white lines there, with a connected spine even at a one-tile nose.
+    void gore(List<V> rim,List<V> inside,RoadAxis axis){
+        var vertices=new LinkedHashSet<Long>();
+        V shift=new V(.5,0,.5);
+        for(int i=1;i<rim.size();i++){
+            V a=rim.get(i-1),b=inside.get(i-1),c=inside.get(i),d=rim.get(i);
+            polygon(List.of(a.add(shift),b.add(shift),c.add(shift),d.add(shift)),
+                (x,z)->vertices.add(key(x,z)));
+            V from=a.lerp(b,.5).add(shift),to=d.lerp(c,.5).add(shift);
+            GridLine.trace(new GridLine.Point(from.x(),0,from.z()),new GridLine.Point(to.x(),0,to.z()),
+                cell->vertices.add(key(cell.x(),cell.z())));
+        }
+        Map<Long,Integer> masks=new LinkedHashMap<>();
+        for(long vertex:vertices)addVertex(masks,(int)(vertex>>32),(int)vertex);
+        // Fill even the fringe cells touched only by paint. Preserve the
+        // two carriageways and interpolate the missing pavement across them.
+        Map<Long,Double> heights=new HashMap<>();
+        for(long k:masks.keySet()){
+            int x=(int)(k>>32),z=(int)k;
+            V center=new V(x+.5,0,z+.5);
+            var near=axis.nearest(center);
+            double best=Double.POSITIVE_INFINITY,y=near.position().y();
+            for(int i=0;i<rim.size();i++){
+                V a=rim.get(i),b=inside.get(i);
+                V span=flat(b.sub(a));
+                double t=Math.clamp(span.dot(center.sub(a))/Math.max(1e-8,span.dot(span)),0,1);
+                V sample=a.lerp(b,t);
+                double distance=sample.sub(center).horizontal();
+                if(distance<best){best=distance;y=sample.y();}
+            }
+            heights.put(k,y);
+            if(!paved(new Dot(x,z,y))){
+                var dir=axis.dir(near.s());
+                double offset=side(dir).dot(center.sub(near.position()));
+                put(new Block(x,z,height(y),axis.route.id(),near.s(),offset,0,rotation(dir),false,true),false);
+            }
+        }
         paint.add(()->{
-            Map<Long,Integer> masks=new LinkedHashMap<>();
-            polygon(polygon,(x,z)->{
-                for(int i=0;i<4;i++){
-                    long k=key(x+(i==0||i==3?1:0),z+(i<2?1:0));
-                    masks.merge(k,1<<i,(a,b)->a|b);
-                }
-            });
+            connectLeads(masks,heights);
             for(var e:masks.entrySet()){
                 int x=(int)(e.getKey()>>32),z=(int)(long)e.getKey();
+                double y=heights.get(e.getKey());
                 int mask=e.getValue();
                 int tile=115,spin=0;
                 switch(Integer.bitCount(mask)){
@@ -296,25 +325,62 @@ final class RoadSurface {
                     int i=Integer.numberOfTrailingZeros(mask);
                     int dx=i==0||i==3?1:-1;
                     int dz=i<2?1:-1;
-                    if(lead(x+dx,z,axis,station,1)){
+                    if(!masks.containsKey(key(x+dx,z))&&lead(x+dx,z,y,dx>0?RoadPlan.Facing.WEST:RoadPlan.Facing.EAST)){
                         tile=i%2==0?123:122;
                         spin=i%2==0?(i+1)%4:(i+2)%4;
-                    }else if(lead(x,z+dz,axis,station,0)){
+                    }else if(!masks.containsKey(key(x,z+dz))&&lead(x,z+dz,y,dz>0?RoadPlan.Facing.NORTH:RoadPlan.Facing.SOUTH)){
                         tile=i%2==0?122:123;
                         spin=i%2==0?(i+2)%4:(i+1)%4;
                     }
                 }
-                double u=new V(x+.5,0,z+.5).sub(axis.at(station)).dot(axis.dir(station));
-                mark(x,z,axis.at(station+u).y(),tile,spin);
+                mark(x,z,y,tile,spin);
             }
         });
     }
-    private boolean lead(int x,int z,RoadAxis axis,double station,int direction){
+    private static void addVertex(Map<Long,Integer> masks,int x,int z){
+        for(int i=0;i<4;i++){
+            long k=key(x-(i==1||i==2?1:0),z-(i>=2?1:0));
+            masks.merge(k,1<<i,(a,b)->a|b);
+        }
+    }
+    // A line can meet a flat edge head-on at a diagonal approach. Extend
+    // one corner onto the paved side so a 122/123 tile can accept the line.
+    private void connectLeads(Map<Long,Integer> masks,Map<Long,Double> heights){
+        for(long k:List.copyOf(masks.keySet())){
+            var outward=switch(masks.get(k)){
+                case 3 -> RoadPlan.Facing.SOUTH;
+                case 6 -> RoadPlan.Facing.EAST;
+                case 12 -> RoadPlan.Facing.NORTH;
+                case 9 -> RoadPlan.Facing.WEST;
+                default -> null;
+            };
+            if(outward==null)continue;
+            int x=(int)(k>>32)+outward.dx,z=(int)k+outward.dz;
+            double y=heights.get(k);
+            if(masks.containsKey(key(x,z))||!lead(x,z,y,RoadConnections.opposite(outward)))continue;
+            for(int sign:new int[]{-1,1}){
+                int dx=outward.dz*sign,dz=outward.dx*sign;
+                int ax=x+dx,az=z+dz;
+                if(!masks.containsKey(key(ax-outward.dx,az-outward.dz))||masks.containsKey(key(ax,az)))continue;
+                var column=columns.get(key(ax,az));
+                if(column==null||column.stream().noneMatch(b->!b.walk()&&b.material()==0&&Math.abs(b.top()*.5-y)<1))continue;
+                heights.put(key(x,z),y);
+                heights.put(key(ax,az),y);
+                addVertex(masks,x+Math.max(0,dx-outward.dx),z+Math.max(0,dz-outward.dz));
+                break;
+            }
+        }
+    }
+    private boolean lead(int x,int z,double y,RoadPlan.Facing port){
         var list=columns.get(key(x,z));
         if(list==null)return false;
-        double along=new V(x+.5,0,z+.5).sub(axis.at(station)).dot(axis.dir(station));
-        double y=axis.at(station+along).y();
-        return list.stream().anyMatch(b->b.material()==125&&b.rotation()%2==direction&&Math.abs(b.top()*.5-y)<1);
+        for(Block b:list){
+            if((b.material()!=125&&b.material()!=106)||Math.abs(b.top()*.5-y)>=1)continue;
+            var tile=new RoadPlan.Tile(RoadPlan.Kind.WHITE,b.material()==106,
+                RoadPlan.Facing.values()[b.rotation()],b.half());
+            if(RoadConnections.exits(tile).contains(port))return true;
+        }
+        return false;
     }
     Plan finish(List<Node> nodes){
         paint.forEach(Runnable::run);

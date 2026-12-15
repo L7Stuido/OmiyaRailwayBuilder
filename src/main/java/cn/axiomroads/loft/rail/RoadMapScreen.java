@@ -4,6 +4,7 @@ import cn.axiomroads.loft.core.RailMapGeometry;
 import cn.axiomroads.loft.core.RailMapGeometry.View;
 import cn.axiomroads.loft.core.RailPath.V;
 import cn.axiomroads.loft.road.*;
+import com.moulberry.axiom.editor.EditorUI;
 import com.moulberry.axiom.render.regions.ChunkedBlockRegion;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -32,7 +33,7 @@ public final class RoadMapScreen extends Screen {
     private String heightInput;
     private List<RoadAxis> axes=List.of();
     private Key selected;
-    private boolean dragging;
+    private boolean dragging,panning;
     private Design original;
     private int revision;
     private final List<Control> controls=new ArrayList<>();
@@ -133,12 +134,6 @@ public final class RoadMapScreen extends Screen {
     private static String error(Exception ex){return Objects.toString(ex.getMessage(),"计算失败，请检查控制点");}
     private void preview(){
         if(plan==null)return;
-        if(!plan.issues().isEmpty()){
-            var issue=plan.issues().getFirst();
-            status=issue.reason();
-            center(issue.at());
-            return;
-        }
         client.preview(plan,region);
         onClose();
     }
@@ -258,6 +253,10 @@ public final class RoadMapScreen extends Screen {
         control(g,value,60,row,39,heightInput==null?0xff263751:PRIMARY,route.existing()?null:()->heightInput="");
         control(g,"+",SIDEBAR-17,row,14,ACTION,route.existing()?null:()->adjustHeight(1));
         row+=ROW;
+        if(!route.existing()&&points.size()>1){
+            pair(g,"起点延伸",prepend()?PRIMARY:ACTION,()->client.point=0,
+                "终点延伸",prepend()?ACTION:PRIMARY,()->client.point=points.size()-1);
+        }
     }
     private void move(int index,V next){
         try{
@@ -402,6 +401,8 @@ public final class RoadMapScreen extends Screen {
         g.drawString(font,text,0,0,color);
         g.pose().popPose();
     }
+    private boolean prepend(){return client.point==0&&active().points().size()>1;}
+    private V endpoint(){return prepend()?active().points().getFirst():active().points().getLast();}
     private V world(double x,double y){
         var pos=client.view.world(x-panel,y,width-panel,height);
         int bx=(int)Math.floor(pos.x()),bz=(int)Math.floor(pos.z());
@@ -409,7 +410,7 @@ public final class RoadMapScreen extends Screen {
         if(active().points().isEmpty()){
             short ground=tiles.exactGround(bx,bz);
             top=ground==RailMapGeometry.UNKNOWN?Math.floor(minecraft.player.getY()):ground;
-        }else top=active().points().getLast().y();
+        }else top=endpoint().y();
         return new V(bx+.5,top,bz+.5);
     }
     private void terrain(GuiGraphics g){
@@ -515,8 +516,9 @@ public final class RoadMapScreen extends Screen {
         g.fill(left,0,right,15,0xe5141c25);
         g.drawString(font,font.plainSubstrByWidth(status,right-left-8),left+4,4,0xfff6da99,false);
         g.fill(left,uiHeight-16,right,uiHeight,0xe5141c25);
+        String mode=active().existing()?"既有路 · 右键分支":prepend()?"从 P1 向前延伸":"从终点延伸";
         String hint=heightInput!=null?"输入路面顶高 Y   Enter 确认   Esc 取消":
-            "左键绘制 / 选点   PgUp / PgDn 调高   右键分支 / 路口   Shift 右拖点   中键平移   Ctrl+Z 撤销";
+            mode+"   左键绘制 / 选点   PgUp / PgDn 调高   右键分支 / 路口   Shift 右拖点   中键平移   Ctrl+Z 撤销";
         g.drawString(font,font.plainSubstrByWidth(hint,right-left-8),left+4,uiHeight-12,0xffc3d4e8,false);
         g.pose().popPose();
     }
@@ -539,7 +541,7 @@ public final class RoadMapScreen extends Screen {
     }
     private void drawPoint(V pos){
         if(active().existing())throw new IllegalArgumentException("请新建支路，或先转为新建道路");
-        var points=new ArrayList<>(active().points());
+        var points=active().points();
         double best=Double.POSITIVE_INFINITY;
         V snap=null;
         for(Route route:client.design.roads()){
@@ -555,19 +557,24 @@ public final class RoadMapScreen extends Screen {
             if(best<range)pos=snap;
             else pos=new V(pos.x(),snap.y(),pos.z());
         }
-        if(!points.isEmpty()&&pos.sub(points.getLast()).horizontal()<.1)return;
+        if(!points.isEmpty()&&pos.sub(endpoint()).horizontal()<.1)return;
         if(hasShiftDown()&&!points.isEmpty()){
-            var p=points.getLast();
+            var p=endpoint();
             double a=Math.rint(Math.atan2(pos.z()-p.z(),pos.x()-p.x())*16/Math.PI)*Math.PI/16;
             double d=p.sub(pos).horizontal();
             pos=new V(p.x()+Math.cos(a)*d,pos.y(),p.z()+Math.sin(a)*d);
         }
-        points.add(pos);
+        boolean first=prepend();
+        change(client.design.extend(client.index,pos,first));
         selected=null;
-        client.point=points.size()-1;
-        replace(active().points(points));
+        client.point=first?0:points.size();
+    }
+    private boolean insideMap(double x,double y){
+        return x>=panel&&x<width&&y>=Math.ceil(15*uiScale)&&y<(uiHeight-16)*uiScale;
     }
     @Override public boolean mouseClicked(double x,double y,int button){
+        // Ignore queued events until Axiom has returned the full window to this screen.
+        if(EditorUI.isActive()||x<0||x>=width||y<0||y>=height||dragging||panning)return true;
         try{
             if(!commitHeight())return true;
             if(x<panel){
@@ -579,7 +586,9 @@ public final class RoadMapScreen extends Screen {
                 }
                 return true;
             }
-            if(button==2)return true;
+            if(!insideMap(x,y))return true;
+            if(button==2){panning=true;return true;}
+            if(button!=0&&button!=1)return true;
             Pick hit=pick(x,y);
             if(button==1&&hasShiftDown()&&hit!=null){
                 select(hit.index);
@@ -605,7 +614,8 @@ public final class RoadMapScreen extends Screen {
                 }
                 selected=null;
                 scroll=0;
-            }else if(hit!=null&&!hasAltDown()&&(hasControlDown()||hit.index==client.index||!active().points().isEmpty()&&client.point!=active().points().size()-1)){
+            }else if(hit!=null&&!hasAltDown()&&(hasControlDown()||hit.index==client.index||
+                client.point>0&&client.point<active().points().size()-1)){
                 select(hit.index);
                 client.point=hit.point;
             }else drawPoint(pos);
@@ -613,20 +623,26 @@ public final class RoadMapScreen extends Screen {
         return true;
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy){
-        if(button==2)client.view=client.view.pan(dx,dy);
-        if(dragging&&button==1&&x>=panel){
+        if(EditorUI.isActive()||!insideMap(x,y))return true;
+        if(panning&&button==2)client.view=client.view.pan(dx,dy);
+        if(dragging&&button==1){
             V p=world(x,y);
             move(client.point,new V(p.x(),active().points().get(client.point).y(),p.z()));
         }
         return true;
     }
     @Override public boolean mouseReleased(double x,double y,int button){
-        if(dragging){dragging=false;client.remember(original);}
+        if(button==2)panning=false;
+        if(dragging&&button==1){
+            dragging=false;
+            if(!original.equals(client.design))client.remember(original);
+        }
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
+        if(EditorUI.isActive()||x<0||y<0||y>=height)return true;
         if(x<panel)scroll=Math.clamp(scroll-(int)(vertical*ROW*2),0,maxScroll());
-        else client.view=client.view.zoom(vertical,x-panel,y,width-panel,height);
+        else if(insideMap(x,y))client.view=client.view.zoom(vertical,x-panel,y,width-panel,height);
         return true;
     }
     @Override public boolean charTyped(char ch,int mods){

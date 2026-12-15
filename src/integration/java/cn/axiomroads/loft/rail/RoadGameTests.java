@@ -99,6 +99,43 @@ public class RoadGameTests {
     private static Route road(int id,V center,Profile profile,V a,V b){
         return new Route(id,List.of(a.add(center),b.add(center)),profile,Flow.BOTH,false,false,false,0);
     }
+    @GameTest(template="empty",timeoutTicks=400,batch="roads60")
+    public static void slopedMerge(GameTestHelper h){
+        var level=h.getLevel();
+        var anchor=h.absolutePos(new BlockPos(6320,130,8450));
+        V center=new V(anchor.getX()+.5,anchor.getY()+.5,anchor.getZ()+.5);
+        double angle=Math.toRadians(-12);
+        V along=new V(Math.cos(angle),0,Math.sin(angle));
+        V outward=new V(-along.z(),0,along.x());
+        var main=road(1,center,Profile.standard(17,1,false),along.mul(-80),along.mul(80));
+        var ramp=road(2,center,Profile.standard(5,1,false),
+            along.mul(-60).add(outward.mul(20)).add(new V(0,-2,0)),outward.mul(9))
+            .options(Flow.FORWARD,false,true);
+        var design=new Design(List.of(main,ramp),Map.of(),false,true,5);
+        var plan=RoadPlanner.plan(design);
+        h.assertTrue(plan.issues().isEmpty(),plan.issues().toString());
+        var blocks=RoadTemplate.resolve(plan,design,Map.of());
+        blocks.forEach((pos,state)->level.setBlock(pos,state,2));
+        var surface=new HashMap<BlockPos,Double>();
+        for(var b:plan.blocks()){
+            if(b.walk())continue;
+            BlockPos pos=new BlockPos(b.x(),b.y(),b.z());
+            var state=level.getBlockState(pos);
+            double top=b.y()+state.getCollisionShape(level,pos).max(Direction.Axis.Y);
+            h.assertTrue(top==b.top()*.5,"surface height "+pos);
+            surface.put(new BlockPos(b.x(),0,b.z()),top);
+        }
+        for(int i=0;i<=20;i++)for(double d=7;d<=10;d+=.25){
+            V p=center.sub(along.mul(i)).add(outward.mul(d));
+            var pos=BlockPos.containing(p.x(),0,p.z());
+            h.assertTrue(surface.containsKey(pos),"hole "+pos);
+            for(var dir:Direction.Plane.HORIZONTAL){
+                Double adjacent=surface.get(pos.relative(dir));
+                if(adjacent!=null)h.assertTrue(Math.abs(surface.get(pos)-adjacent)<=.5,"step "+pos);
+            }
+        }
+        h.succeed();
+    }
     @GameTest(template="empty",timeoutTicks=400,batch="roads57")
     public static void roadNetwork(GameTestHelper h) throws Exception {
         var world=h.getLevel();

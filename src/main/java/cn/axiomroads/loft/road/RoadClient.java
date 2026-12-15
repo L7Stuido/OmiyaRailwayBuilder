@@ -39,6 +39,8 @@ public final class RoadClient {
     public int index,point=-1,slot=1;
     public String message="";
     private RoadPlacement placement;
+    private Map<BlockPos,BlockState> draft=Map.of();
+    private List<Issue> conflicts=List.of();
     private RoadPreviewEditor editor;
     private int requestId;
     private long pendingUntil;
@@ -86,6 +88,8 @@ public final class RoadClient {
     }
     void invalidate(ChunkedBlockRegion region){
         placement=null;
+        draft=Map.of();
+        conflicts=List.of();
         region.clear();
         region.dirtyAll();
     }
@@ -120,12 +124,21 @@ public final class RoadClient {
         return pos->AxiomMaskCompat.test(mask,context,pos.getX(),pos.getY(),pos.getZ());
     }
     public void preview(Plan plan,ChunkedBlockRegion region){
-        if(!valid()||!plan.issues().isEmpty())throw new IllegalArgumentException("请先处理地图中的冲突");
+        if(!valid())throw new IllegalStateException("世界已切换，请重新打开地图");
         applyPreview(plan,design,region);
         editor=new RoadPreviewEditor(this,region);
     }
     void applyPreview(Plan plan,Design snapshot,ChunkedBlockRegion region){
+        placement=null;
+        conflicts=plan.issues();
+        draft=Map.of();
         var blocks=RoadTemplate.resolve(plan,snapshot,templates);
+        if(!conflicts.isEmpty()){
+            draft=blocks;
+            render(region);
+            message="仅可调整 · "+conflicts.size()+" 处冲突 · "+conflicts.getFirst().reason();
+            return;
+        }
         placement=RoadPlacement.preview(level,blocks,keep,allowed(new MaskContext(level)));
         render(region);
         int remote=blocks.size()-placement.expected().size();
@@ -133,9 +146,11 @@ public final class RoadClient {
     }
     public void render(ChunkedBlockRegion region){
         region.clear();
-        if(valid()&&placement!=null)placement.targets().forEach((pos,state)->region.addBlockWithoutDirty(pos.getX(),pos.getY(),pos.getZ(),state));
+        var blocks=placement==null?draft:placement.targets();
+        if(valid())blocks.forEach((pos,state)->region.addBlockWithoutDirty(pos.getX(),pos.getY(),pos.getZ(),state));
         region.dirtyAll();
     }
+    List<Issue> conflicts(){return conflicts;}
     private void verifyKeepSetting(){
         if(keep!=keepExisting.getAsBoolean())
             throw new IllegalStateException("保留已有内容设置已变化，请重新预览");

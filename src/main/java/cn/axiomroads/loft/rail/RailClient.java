@@ -666,7 +666,7 @@ public final class RailClient {
             renderLines(mesh,.1f,.9f,1);
             if(!previewState.plan().stretchPreview.isEmpty()){
                 builder=provider.begin(VertexFormat.Mode.LINES,DefaultVertexFormat.POSITION_COLOR_NORMAL);
-                for(var cell:previewState.plan().stretchPreview)drawConflictBox(builder,pose.last(),cell);
+                for(var cell:previewState.plan().stretchPreview)PreviewLines.box(builder,pose.last(),Vec3.atLowerCornerOf(cell));
                 renderLines(provider.build(),.35f,1f,.55f);
             }
             if(!previewState.plan().wires.isEmpty()) {
@@ -718,7 +718,7 @@ public final class RailClient {
                 int shown=0;
                 for(var conflict:previewState.plan().conflicts()) {
                     if(shown++>=128)break;
-                    drawConflictBox(builder,pose.last(),conflict.pos());
+                    PreviewLines.box(builder,pose.last(),Vec3.atLowerCornerOf(conflict.pos()));
                 }
                 mesh=provider.build();
                 cn.axiomroads.loft.AxiomRenderCompat.lines(mesh,1,.15f,.15f,false);
@@ -868,15 +868,6 @@ public final class RailClient {
     }
     private static void renderLines(MeshData mesh,float r,float g,float b) {
         cn.axiomroads.loft.AxiomRenderCompat.lines(mesh,r,g,b,true);
-    }
-    private static void drawConflictBox(BufferBuilder builder,PoseStack.Pose pose,BlockPos pos) {
-        for(int corner=0;corner<8;corner++)for(int axis=1;axis<=4;axis<<=1) {
-            if((corner&axis)!=0)continue;
-            int end=corner|axis;
-            var a=new Vec3(pos.getX()+((corner&1)==0?-.02:1.02),pos.getY()+((corner&2)==0?-.02:1.02),pos.getZ()+((corner&4)==0?-.02:1.02));
-            var b=new Vec3(pos.getX()+((end&1)==0?-.02:1.02),pos.getY()+((end&2)==0?-.02:1.02),pos.getZ()+((end&4)==0?-.02:1.02));
-            PreviewLines.line(builder,pose,a,b);
-        }
     }
     private static String templateLabel(String kind,RailTemplate t) {return t==null?kind+"：未保存":kind+"："+t.name()+" / 宽 "+t.width()+" / 长 "+t.depth()+" / "+t.seeds().size()+" 方块";}
     private void capture(boolean pole) {

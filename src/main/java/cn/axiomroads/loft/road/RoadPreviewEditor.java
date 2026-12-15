@@ -1,5 +1,10 @@
 package cn.axiomroads.loft.road;
 
+import cn.axiomroads.loft.AxiomRenderCompat;
+import cn.axiomroads.loft.PreviewLines;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.moulberry.axiom.render.VertexConsumerProvider;
 import cn.axiomroads.loft.core.RailPath.V;
 import cn.axiomroads.loft.road.RoadProject.Design;
 import cn.axiomroads.loft.road.RoadProject.Plan;
@@ -53,7 +58,8 @@ final class RoadPreviewEditor {
     private static Vec3 anchor(V p) { return new Vec3(p.x(), p.y() + .5, p.z()); }
 
     boolean canSubmit() {
-        return displayed == client.design && pending == null && dragStart == null && !tools.hasGrabbedGizmo();
+        return displayed == client.design && pending == null && dragStart == null
+            && !tools.hasGrabbedGizmo() && client.conflicts().isEmpty();
     }
 
     String label() {
@@ -141,7 +147,26 @@ final class RoadPreviewEditor {
             refresh();
         }
         region.render(context, Vec3.ZERO, .9f, .2f);
+        if (!client.conflicts().isEmpty()) drawConflicts(context);
         if (editable) tools.renderGizmos(context);
+    }
+
+    private void drawConflicts(AxiomWorldRenderContext context) {
+        var pose = context.poseStack();
+        pose.pushPose();
+        try {
+            pose.translate(-context.x(), -context.y(), -context.z());
+            var provider = VertexConsumerProvider.shared();
+            var builder = provider.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR_NORMAL);
+            for (var issue : client.conflicts()) {
+                V p = issue.at();
+                PreviewLines.box(builder, pose.last(), new Vec3(Math.floor(p.x()), Math.floor(p.y()), Math.floor(p.z())));
+                PreviewLines.line(builder, pose.last(), anchor(p), anchor(p).add(0, 4, 0));
+            }
+            AxiomRenderCompat.lines(provider.build(), 1, .15f, .1f, true);
+        } finally {
+            pose.popPose();
+        }
     }
 
     // Keep at most one geometry calculation in flight. Only the client thread
@@ -149,14 +174,14 @@ final class RoadPreviewEditor {
     private void refresh() {
         if (pending != null && pending.isDone()) {
             displayed = calculating;
-            try {
-                Plan plan = pending.join();
-                if (!plan.issues().isEmpty()) throw new IllegalArgumentException(plan.issues().getFirst().reason());
-                client.applyPreview(plan, displayed, region);
-            } catch (RuntimeException ex) {
-                Throwable reason = ex instanceof CompletionException ? ex.getCause() : ex;
-                client.invalidate(region);
-                client.message = Objects.toString(reason.getMessage(), "请调整控制点");
+            if (displayed == client.design) {
+                try {
+                    client.applyPreview(pending.join(), displayed, region);
+                } catch (RuntimeException ex) {
+                    Throwable reason = ex instanceof CompletionException ? ex.getCause() : ex;
+                    client.invalidate(region);
+                    client.message = Objects.toString(reason.getMessage(), "请调整控制点");
+                }
             }
             pending = null;
         }

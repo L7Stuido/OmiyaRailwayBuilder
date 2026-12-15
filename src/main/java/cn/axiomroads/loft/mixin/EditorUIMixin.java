@@ -19,7 +19,9 @@ public abstract class EditorUIMixin {
     // Do not toggle editor mode or the player's game mode merely to show the map.
     @Inject(method="isActiveInternal",at=@At("HEAD"),cancellable=true)
     private static void acl$mapOwnsInput(CallbackInfoReturnable<Boolean> ci) {
-        if(net.minecraft.client.Minecraft.getInstance().screen instanceof cn.axiomroads.loft.rail.RailMapScreen)ci.setReturnValue(false);
+        var screen=net.minecraft.client.Minecraft.getInstance().screen;
+        if(screen instanceof cn.axiomroads.loft.rail.RailMapScreen ||
+           screen instanceof cn.axiomroads.loft.rail.RoadMapScreen)ci.setReturnValue(false);
     }
     // This local is created inside Axiom's canProcessKeybinds gate, after input widgets.
     // It excludes text editing, modal dialogs, special input and the keybind editor.

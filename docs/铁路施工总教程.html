@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路与公路施工总教程 · Connected Loft alpha.59</title>
+<title>铁路与公路施工总教程 · Connected Loft alpha.60</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.59</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.60</p>
 <h1>铁路与公路施工总教程</h1>
 <p>要修公路，请打开 Axiom 顶部的「公路路网」，跳到<a href="#roads">画路口和匝道</a>。</p>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
@@ -39,7 +39,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.59。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.60。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
@@ -174,11 +174,12 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <p>「暂存返回」保留当前会话里的草稿。要在下次启动后继续，选好存档编号并点「保存工程」。</p></details>
 <ol>
 <li><strong>画主路。</strong>在平地上左键点两个位置，间隔约 160 格。滚轮缩放，中键平移。要做坡道，在变坡的位置加点。</li>
+<li><strong>从两端续画。</strong>已有两个点时，点「起点延伸」或直接左键选 P1，再点地图空白处。新点成为 P1，原来的 P1 排到 P2。可以连续向前画，原有车流方向会保留。要回到另一头，点「终点延伸」或选末点。新点默认沿用这一端的顶高，靠近别的道路时按住 <kbd>Alt</kbd> 可取消吸附。按住 <kbd>Shift</kbd> 从当前端点锁定 32 向。</li>
 <li><strong>逐点调高。</strong>左键选点，也可以点「上一点」「下一点」。确认橙色点号，点击旁边的 Y 数字，输入路面顶高，按 <kbd>Enter</kbd> 确认或 <kbd>Esc</kbd> 取消。也可以按 <kbd>Page Up</kbd>、<kbd>Page Down</kbd> 或点加减键。半高坡道每次调半格，整格坡道每次调一格。例如把 P1、P2、P3 分别设为 −60、−57.5、−60，路面就会先上坡再下坡。</li>
 <li><strong>画支路。</strong>点「＋ 新建」，横穿主路画出十字口，或右键主路中段，从接点往外画出丁字口。斜交也可以。按住 <kbd>Shift</kbd> 右键拖动控制点，接在主路中心线上的支路端点会跟随。</li>
 <li><strong>改路口。</strong>右键交点方框。点「进口」切换来车方向，再选「原道专用」「外扩转向」或「独立带岛」。调节圆角、车道宽和斑马线，检查人行道在路口的开口。</li>
-<li><strong>三维拖动。</strong>点「三维预览」，在 Axiom 中左键选中控制点，拖动 X、Z 轴箭头平移，拖动 Y 轴箭头调高。路网会随位置变化重新计算。按 <kbd>Ctrl</kbd> + <kbd>Z</kbd> 撤销上一次拖动。点「返回二维公路图」继续编辑同一份草稿。勘测的既有路锁定位置，若要移动，先在二维点「转为新建道路」。</li>
-<li><strong>铺设。</strong>等待预览更新完毕，检查坡度、路缘和标线。按 <kbd>Enter</kbd> 或点「施工整个路网」提交。整批铺设可从 Axiom 历史撤销。</li>
+<li><strong>三维拖动。</strong>点「三维预览」，在 Axiom 中左键选中控制点，拖动 X、Z 轴箭头平移，拖动 Y 轴箭头调高。路网会随位置变化重新计算。二维出现红框时也能进三维。沿红色竖线找到冲突位置，按面板提示拖动附近的控制点。若提示「匝道需要支路端点接入主路中段」，将支路末点移到主路上，检查它后面是否多画了一个点。需要删点时，返回二维选中多余点，点「删除点」。按 <kbd>Ctrl</kbd> + <kbd>Z</kbd> 撤销上一次拖动。点「返回二维公路图」继续编辑同一份草稿。勘测的既有路锁定位置，若要移动，先在二维点「转为新建道路」。</li>
+<li><strong>铺设。</strong>等红框消失、预览更新完毕，检查坡度、路缘和标线。出现「仅可调整」时，施工按钮会隐藏，按回车也会保留草稿。按 <kbd>Enter</kbd> 或点「施工整个路网」提交。整批铺设可从 Axiom 历史撤销。</li>
 </ol>
 <figure><img loading="lazy" src="rail-guide-assets/40-road-crossing.png" alt="17 格宽的十字路口，白边止于人行横道外侧，双黄线和车道线接到进口停止线"><figcaption>按施工清单和 KRoads 顶面纹理拼绘。路缘白线在斑马线前结束，横向停止线横贯驶入车道。</figcaption></figure>
 <details><summary>道路超出视距，或顶高是负数，能铺吗？</summary>
@@ -188,6 +189,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <p>用右侧通行，主路从西向东画。点「＋ 新建」，把支路改成「单向 →」，路面宽设为 5，两侧路侧宽度设为 0。从主路中点以西 60 格、以南 24 格处起笔，在中点正南 6 格处收笔。让两路顶高相同，支路与主路夹角控制在 30° 内。要做出口，从接点向东南画出支路。</p>
 <figure><img loading="lazy" src="rail-guide-assets/38-road-merge.png" alt="单向支路从左下汇入，斜纹导流区外的白实线沿路缘连续转弯"><figcaption>根据施工清单与 KRoads 顶面纹理拼绘。下方白实线沿匝道外缘延伸，上方虚线允许汇入主路。</figcaption></figure>
 <p>右键接点可以调整「平行段」和「渐变段」。默认分别占 24 格和 20 格。提示空间不足时，延长主路或缩短这两段。提示接入对向车道时，检查支路箭头和通行侧。</p>
+<figure><img loading="lazy" src="rail-guide-assets/41-road-slope.png" alt="17 格宽弯曲主路和 5 格宽坡道之间连续的斜纹导流区"><figcaption>用 KRoads 贴图和施工清单拼绘的斜坡汇入口。支路从低处接近时，导流区在两条白边之间补齐路面，靠近合流端逐渐贴合主路标高。</figcaption></figure>
 <h3>用自己的模板或接入既有路</h3>
 <p>用 Axiom 复制沿 Z 轴延伸的直路，X 方向包含整幅路面与人行道。虚线至少复制一个完整周期。回到地图点「读剪贴板」，用「标线」切换要改的线，点右侧线型或调整「横距」。</p>
 <p>带路灯时，沿 Z 轴复制一个完整灯距，包含整根灯杆及相邻的灯头。方块小镇的路灯和电线杆以杆脚为中心一起旋转，灯头朝向沿用模板。Create 安山岩栏杆按人行道折线连接，在路口开口处留空。要替换旧版铺出的重复灯杆，先撤销原施工，或清除多余杆件后再铺设。</p>

@@ -48,6 +48,18 @@ public final class RoadProject {
     public record Design(List<Route> roads,Map<Key,Settings> options,boolean leftHand,boolean halves,double clearance) {
         public Design { roads=List.copyOf(roads); options=Map.copyOf(options); }
         public static Design empty(){return new Design(List.of(),Map.of(),false,true,5);}
+        public Design extend(int index,V position,boolean first){
+            Route route=roads.get(index);
+            if(route.existing)throw new IllegalArgumentException("请先转为新建道路");
+            var points=new ArrayList<>(route.points);
+            if(first)points.addFirst(position);
+            else points.add(position);
+            var changed=new ArrayList<>(roads);
+            changed.set(index,route.points(points));
+            var next=new Design(changed,options,leftHand,halves,clearance);
+            if(options.keySet().stream().noneMatch(k->k.first==route.id||k.second==route.id))return next;
+            return RoadJunctions.retainSettings(this,next,route.id);
+        }
         public Design deleteRoad(int index){
             var remaining=new ArrayList<>(roads);
             Route removed=remaining.remove(index);
