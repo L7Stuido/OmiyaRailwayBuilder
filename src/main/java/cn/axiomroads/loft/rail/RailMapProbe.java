@@ -12,7 +12,7 @@ final class RailMapProbe {
     private final RailMapTiles tiles;
     final RailTrackView tracks;
     private final Set<ChunkPos> complete=new HashSet<>();
-    private final Queue<ChunkPos> queue=new ArrayDeque<>();
+    private final Deque<ChunkPos> queue=new ArrayDeque<>();
     private List<ChunkPos> pending=List.of();
     private final Map<BlockPos,RailTrackView.Track> incoming=new HashMap<>();
     private RailTrackScan target;
@@ -24,6 +24,7 @@ final class RailMapProbe {
         this.tiles=tiles;
         tracks=new RailTrackView(Minecraft.getInstance().level,new HashMap<>());
         RailMapPackets.tracks=this::receive;
+        RailMapPackets.trackChanges=this::invalidate;
     }
     private boolean enabled(){
         return tiles.valid()&&Minecraft.getInstance().getConnection().hasChannel(TrackQuery.TYPE);
@@ -31,13 +32,31 @@ final class RailMapProbe {
     private void send(List<ChunkPos> chunks){
         PacketDistributor.sendToServer(new TrackQuery(tiles.session,++sequence,tiles.dimension,chunks));
     }
+    private void invalidate(RailMapPackets.TrackChange change){
+        if(!tiles.valid()||!tiles.dimension.equals(change.dimension()))return;
+        var dirty=new HashSet<>(change.chunks());
+        if(!Collections.disjoint(pending,dirty)){
+            // A reply in flight may still describe the pre-edit world.
+            if(enabled())send(List.of());
+            queue.addAll(pending);
+            pending=List.of();incoming.clear();
+        }
+        var queued=new HashSet<>(queue);
+        dirty.removeIf(chunk->!complete.contains(chunk)&&!queued.contains(chunk));
+        if(dirty.isEmpty())return;
+        complete.removeAll(dirty);
+        tracks.remote().keySet().removeIf(pos->dirty.contains(new ChunkPos(pos)));
+        queue.removeIf(dirty::contains);
+        for(var chunk:dirty)queue.addFirst(chunk);
+        changed=true;
+    }
     void refresh(){
         if(!pending.isEmpty()&&enabled())send(List.of());
-        target=null;complete.clear();incoming.clear();pending=List.of();
-        tracks.remote().clear();changed=true;
+        complete.clear();tracks.remote().clear();
+        target=null;incoming.clear();pending=List.of();queue.clear();changed=true;
     }
     void close(){
-        refresh();RailMapPackets.tracks=r->{};
+        refresh();RailMapPackets.tracks=r->{};RailMapPackets.trackChanges=t->{};
     }
     boolean tick(RailTrackScan scan){
         if(!scan.equals(target)){

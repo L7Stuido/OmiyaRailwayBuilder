@@ -22,6 +22,16 @@ public final class RailMapPackets {
     public static Consumer<Tile> tiles=t->{};
     static Consumer<RouteResult> routes=t->{};
     static Consumer<TrackResult> tracks=t->{};
+    static Consumer<TrackChange> trackChanges=t->{};
+    record TrackChange(ResourceLocation dimension,List<ChunkPos> chunks) implements CustomPacketPayload {
+        static final Type<TrackChange> TYPE=new Type<>(id("map_track_change"));
+        static final StreamCodec<FriendlyByteBuf,TrackChange> CODEC=StreamCodec.of((b,p)->{
+            b.writeResourceLocation(p.dimension);
+            b.writeCollection(p.chunks,FriendlyByteBuf::writeChunkPos);
+        },b->new TrackChange(b.readResourceLocation(),
+            b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,4096),FriendlyByteBuf::readChunkPos)));
+        public Type<TrackChange> type(){return TYPE;}
+    }
     record TrackQuery(UUID session,int sequence,ResourceLocation dimension,List<ChunkPos> chunks) implements CustomPacketPayload {
         static final int BATCH=256;
         static final Type<TrackQuery> TYPE=new Type<>(id("map_track_query"));
@@ -115,6 +125,7 @@ public final class RailMapPackets {
         static Tile failed(UUID session,Key key,String message){short[] g=new short[RailMapGeometry.SAMPLES],w=g.clone();Arrays.fill(g,RailMapGeometry.UNKNOWN);Arrays.fill(w,RailMapGeometry.UNKNOWN);return new Tile(session,key,g,w,new byte[g.length],message.substring(0,Math.min(512,message.length())));}
     }
     static void register(PayloadRegistrar r) {
+        r.playToClient(TrackChange.TYPE,TrackChange.CODEC,(p,c)->trackChanges.accept(p));
         r.playToServer(TrackQuery.TYPE,TrackQuery.CODEC,(p,c)->{
             try{RailTrackService.request((ServerPlayer)c.player(),p,c::reply);}
             catch(RuntimeException e){c.reply(new TrackResult(p.session,p.sequence,List.of(),true,RailTerrainPackets.message(e)));}

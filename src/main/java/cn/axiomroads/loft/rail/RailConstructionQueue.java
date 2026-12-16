@@ -26,6 +26,9 @@ public final class RailConstructionQueue {
         active=new Job(player,new RailPackets.Command(batch.id(),0,batch.dimension(),batch.routes().getFirst()),reply,plan);
     }
     static boolean busy(){return active!=null;}
+    // The world is consistent during the 25-tick ticket grace period. Let map
+    // queries see the live chunks before they begin unloading and saving.
+    static boolean editing(){return active!=null&&active.settle<0;}
     static void submitSurveyed(ServerPlayer player,int id,RailRequest request,RailPlan plan,Consumer<RailPackets.Reply> reply) {
         require(active==null,"另一项铁路施工正在进行");
         active=new Job(player,new RailPackets.Command(id,0,player.serverLevel().dimension().location(),request),reply,plan);
@@ -148,7 +151,14 @@ public final class RailConstructionQueue {
         void progress(String message){if(ticks++%20==0)player.displayClientMessage(net.minecraft.network.chat.Component.literal("铁路施工："+message),true);}
         void success(String message){
             if(command.action()!=1&&!plan.bridgeSummary().isEmpty())message+=" "+plan.bridgeSummary()+"。";
-            replied=true;reply.accept(new RailPackets.Reply(command.id(),true,message,RailServer.continuation(player),command.dimension()));settle=25;
+            // The edit and its history are committed. A closed connection must not roll them back.
+            replied=true;settle=25;
+            try{
+                reply.accept(new RailPackets.Reply(command.id(),true,message,RailServer.continuation(player),command.dimension()));
+                RailTrackService.tracksChanged(level,plan);
+            }catch(RuntimeException|LinkageError failure){
+                org.slf4j.LoggerFactory.getLogger("axiom_connected_loft").warn("Rail edit committed, client update failed",failure);
+            }
         }
         void fail(Throwable error) {
             if(mutated&&before!=null)try{

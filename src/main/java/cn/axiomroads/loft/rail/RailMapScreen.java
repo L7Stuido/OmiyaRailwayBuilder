@@ -601,6 +601,7 @@ public final class RailMapScreen extends Screen {
 
     private boolean rightDown,rightDragged;
     private double rightX,rightY;
+    private View rightView;
 
     private Junction nodeAt(double x,double y){
         var world=view.world(x-mapX,y-mapY,mapW,mapH);
@@ -1119,15 +1120,30 @@ public final class RailMapScreen extends Screen {
         var p=screen(at.x(),at.z());return Math.hypot(x-p.x(),y-p.z());
     }
     private RailMapPoint pointAt(double x,double y){
+        return pointAt(x,y,8);
+    }
+    private RailMapPoint pointAt(double x,double y,double radius){
         if(revision!=doc.revision())updateGeometry(true);
-        RailMapPoint best=null;double nearest=8;
+        RailMapPoint best=null;double nearest=radius;
         for(var lane:handles.values())for(var point:lane){
             double d=distance(x,y,point.position());
-            if(d<8&&(best==null||d<nearest-.15||Math.abs(d-nearest)<=.15&&point.lane()==doc.activeId()&&best.lane()!=doc.activeId())){
+            if(d<radius&&(best==null||d<nearest-.15||Math.abs(d-nearest)<=.15&&point.lane()==doc.activeId()&&best.lane()!=doc.activeId())){
                 nearest=d;best=point;
             }
         }
         return best;
+    }
+    private RailMapPoint dragPointAt(double x,double y){
+        var hit=pointAt(x,y);
+        if(hit!=null)return hit;
+        // Only the active lane draws P labels. A nearby marker takes priority.
+        for(var point:handles.getOrDefault(doc.activeId(),List.of())){
+            if(point.control()<0)continue;
+            var pos=screen(point.position().x(),point.position().z());
+            int left=(int)pos.x()+7,top=(int)pos.z()-4;
+            if(x>=left&&x<left+font.width("P"+(point.control()+1))&&y>=top&&y<top+font.lineHeight)return point;
+        }
+        return pointAt(x,y,12);
     }
     private NodePick branchNode(RailMapPoint point){
         if(point==null||!Double.isFinite(point.station()))return null;
@@ -1240,7 +1256,11 @@ public final class RailMapScreen extends Screen {
         }
         keepView(next);message="已粘贴 "+copiedSections.size()+" 股 · Ctrl+Z 撤销";
     }
-    @Override public void mouseMoved(double x,double y){pointerX=x;pointerY=y;super.mouseMoved(x,y);}
+    @Override public void mouseMoved(double x,double y){
+        pointerX=x;pointerY=y;
+        if(!moving.isEmpty()){dragX=x;dragY=y;}
+        super.mouseMoved(x,y);
+    }
     private void drawDrag(GuiGraphics g,V delta){
         for(var lane:drag.points().stream().map(RailMapPoint::lane).distinct().toList()){
             var original=lane==doc.activeId()?polyline:inactiveLines.get(lane);
@@ -1465,6 +1485,37 @@ public final class RailMapScreen extends Screen {
         contextButtons.add(button("轨面 Y "+pos.getY()+" · 换层",left,top,w,()->showEndpointLayer(layers,(index+1)%layers.size(),x,y)));
         contextButtons.add(button(surveyEnds.contains(pos)?"移除补网端点":"选作补网端点",left,top+21,w,()->toggleSurveyEnd(pos)));
     }
+    private void beginRightEdit(){
+        // Shift may arrive after the button press and the first pan event.
+        rightDown=false;
+        view=rightView;
+        var pick=dragPointAt(rightX,rightY);
+        if(tab==4||pick==null){
+            pickedMast=mastAt(rightX,rightY);
+            if(pickedMast==null){
+                int frame=frameAt(rightX,rightY);
+                if(frame>=0){
+                    var plan=overheadPlan();
+                    pickedMast=new RailPlan.Mast(frame,-1,plan.spanStations.get(frame),plan.sectionStations.get(frame));
+                }
+            }
+            if(pickedMast!=null){
+                frameIndex=dragFrame=pickedMast.section();
+                tab=4;rebuild();return;
+            }
+        }
+        if(pick==null){
+            message=nodeAt(rightX,rightY)!=null?"实轨节点位置已固定，请拖动草稿控制点":"请对准草稿节点或 P 编号拖动";
+            return;
+        }
+        if(!selection.contains(pick)){selection.clear();selection.add(pick);}
+        try{
+            drag=new RailMapDrag(settings(),handles,selection,host::civilDesign);
+            moving=List.copyOf(selection);grabbed=pick;
+            dragX=pointerX;dragY=pointerY;extendFrom=null;
+            message="拖动所选节点 · 左 Alt 沿基准轴移动 · Esc 取消";
+        }catch(IllegalArgumentException ex){message=ex.getMessage();}
+    }
     @Override public boolean mouseClicked(double x,double y,int button){
         pointerX=x;pointerY=y;
         if(scene)return super.mouseClicked(x,y,button);
@@ -1474,23 +1525,11 @@ public final class RailMapScreen extends Screen {
             closeMenu();
         }
         if(super.mouseClicked(x,y,button))return true;if(!inside(x,y))return false;setFocused(null);
-        if(button==1&&shift()){
-            pickedMast=mastAt(x,y);
-            if(pickedMast==null){
-                int frame=frameAt(x,y);var plan=overheadPlan();
-                if(frame>=0)pickedMast=new RailPlan.Mast(frame,-1,plan.spanStations.get(frame),plan.sectionStations.get(frame));
-            }
-            if(pickedMast!=null){frameIndex=dragFrame=pickedMast.section();rightX=x;rightY=y;tab=4;rebuild();return true;}
-            var pick=pointAt(x,y);
-            if(pick!=null){
-                if(!selection.contains(pick)){selection.clear();selection.add(pick);}
-                try{drag=new RailMapDrag(settings(),handles,selection,host::civilDesign);}
-                catch(IllegalArgumentException ex){message=ex.getMessage();return true;}
-                moving=List.copyOf(selection);grabbed=pick;rightX=dragX=x;rightY=dragY=y;extendFrom=null;
-                message="拖动所选节点 · 左 Alt 沿基准轴移动 · Esc 取消";return true;
-            }
+        if(button==1){
+            rightDown=true;rightDragged=false;rightX=x;rightY=y;rightView=view;
+            if(shift())beginRightEdit();
+            return true;
         }
-        if(button==1){rightDown=true;rightDragged=false;rightX=x;rightY=y;return true;}
         if(button==0&&pickTurn!=0){try{startBranch(nodeAt(x,y),pickTurn);}catch(IllegalArgumentException e){message=e.getMessage();}return true;}
         if(button==0&&ctrl()){
             try{
@@ -1575,7 +1614,11 @@ public final class RailMapScreen extends Screen {
             if(button==1&&orbit!=null){orbit=orbit.orbit(dx,dy);return true;}
             if(button==1&&minecraft.player!=null){minecraft.player.turn(dx*2,dy*2);return true;}
             return super.mouseDragged(x,y,button,dx,dy);
-        }if(button==1&&dragFrame>=0)return true;if(button==1&&!moving.isEmpty()){dragX=x;dragY=y;return true;}if(button==1&&rightDown){
+        }
+        if(button==1&&rightDown&&shift())beginRightEdit();
+        if(button==1&&dragFrame>=0)return true;
+        if(button==1&&!moving.isEmpty()){dragX=x;dragY=y;return true;}
+        if(button==1&&rightDown){
             if(!rightDragged&&Math.hypot(x-rightX,y-rightY)>3){rightDragged=true;view=view.pan(x-rightX,y-rightY);}
             else if(rightDragged)view=view.pan(dx,dy);
             return true;
@@ -1602,7 +1645,10 @@ public final class RailMapScreen extends Screen {
     @Override public boolean keyPressed(int key,int scan,int modifiers){
         if(key==GLFW.GLFW_KEY_ESCAPE&&contextButtons.isEmpty()&&!surveyEnds.isEmpty()){surveyEnds.clear();message="";return true;}
         if(key==GLFW.GLFW_KEY_LEFT_ALT)leftAltHeld=true;
-        if(key==GLFW.GLFW_KEY_LEFT_SHIFT||key==GLFW.GLFW_KEY_RIGHT_SHIFT)shiftHeld=true;
+        if(key==GLFW.GLFW_KEY_LEFT_SHIFT||key==GLFW.GLFW_KEY_RIGHT_SHIFT){
+            shiftHeld=true;
+            if(!scene&&rightDown){beginRightEdit();return true;}
+        }
         if(key==GLFW.GLFW_KEY_LEFT_CONTROL||key==GLFW.GLFW_KEY_RIGHT_CONTROL)ctrlHeld=true;
         if(deleteLane>=0&&key==GLFW.GLFW_KEY_ESCAPE){deleteLane=-1;message="";rebuild();return true;}if(!contextButtons.isEmpty()&&key==GLFW.GLFW_KEY_ESCAPE){closeMenu();return true;}if(!selection.isEmpty()&&key==GLFW.GLFW_KEY_ESCAPE){selection.clear();moving=List.of();message="";return true;}if(getFocused() instanceof EditBox)return super.keyPressed(key,scan,modifiers);if(!scene&&ctrl()&&key==GLFW.GLFW_KEY_A){
             updateGeometry(true);selection.clear();selection.addAll(handles.getOrDefault(doc.activeId(),List.of()));

@@ -15,6 +15,19 @@ import static cn.axiomroads.loft.core.RailPath.require;
 final class RailTrackService {
     private static final LinkedHashMap<UUID,Job> jobs=new LinkedHashMap<>();
 
+    static void tracksChanged(net.minecraft.server.level.ServerLevel level,RailPlan plan){
+        if(plan.nodes.isEmpty())return;
+        var chunks=plan.nodes.keySet().stream().map(ChunkPos::new).distinct().toList();
+        for(var viewer:level.players()){
+            if(!viewer.connection.hasChannel(RailMapPackets.TrackChange.TYPE)||!viewer.hasPermissions(2)
+                ||!(viewer.isCreative()||viewer.isSpectator()))continue;
+            var visible=chunks.stream().filter(chunk->
+                Math.hypot(chunk.getMiddleBlockX()-viewer.getX(),chunk.getMiddleBlockZ()-viewer.getZ())<=4620
+                &&level.mayInteract(viewer,chunk.getMiddleBlockPosition(0))).toList();
+            if(!visible.isEmpty())viewer.connection.send(new RailMapPackets.TrackChange(level.dimension().location(),visible));
+        }
+    }
+
     static void request(ServerPlayer player,TrackQuery query,Consumer<TrackResult> reply){
         var id=player.getUUID();
         if(query.chunks().isEmpty()){
@@ -30,7 +43,7 @@ final class RailTrackService {
     static void cancel(UUID id){jobs.remove(id);}
     static void stop(){jobs.clear();}
     static void tick(){
-        if(jobs.isEmpty()||RailTerrainQueue.busy()||RailConstructionQueue.busy())return;
+        if(jobs.isEmpty()||RailTerrainQueue.busy()||RailConstructionQueue.editing())return;
         long deadline=System.nanoTime()+2_000_000;
         int remaining=jobs.size();
         while(remaining-->0&&System.nanoTime()<deadline){

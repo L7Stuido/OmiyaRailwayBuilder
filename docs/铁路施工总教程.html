@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>铁路与公路施工总教程 · Connected Loft alpha.62</title>
+<title>铁路与公路施工总教程 · Connected Loft alpha.63</title>
 <style>
 :root{color-scheme:light;--ink:#23332f;--muted:#4f625b;--green:#155b48;--line:#c8d5ce;--paper:#fffefa}
 *{box-sizing:border-box}html{scroll-padding-top:1em}body{margin:0;background:#edf1ed;color:var(--ink);font:17px/1.8 "Microsoft YaHei","PingFang SC",sans-serif}
@@ -23,7 +23,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 </head>
 <body><main>
 <header id="top">
-<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.62</p>
+<p>Minecraft 1.21.1　·　Axiom Connected Loft 0.3.0-alpha.63</p>
 <h1>铁路与公路施工总教程</h1>
 <p>要修公路，请打开 Axiom 顶部的「公路路网」，跳到<a href="#roads">画路口和匝道</a>。</p>
 <p>第一次修铁路，可以从一段约 96 格的单线开始。先让钢轨和轨基出现在世界里，再给它立柱、挂线。世界里已经有轨道，可以直接从网架开始。</p>
@@ -39,7 +39,7 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <h2 id="route">从空地铺第一条线</h2>
 <p id="start">地图左侧的「股道」用来画线，「网架」用来布置轨道上方的设备。需要复制实物时，点「仅存草稿」退出地图，再用 Axiom 的选区工具复制。</p>
 <details><summary>找不到「铁路」或没有施工权限</summary>
-<p>本教程对应 Minecraft 1.21.1 的 alpha.62。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
+<p>本教程对应 Minecraft 1.21.1 的 alpha.63。铁路功能需要 Create、RailX 0.2.0-build.18、RailxOmiyaPlus 和 CEE。使用 P&amp;W 杆架还需安装 Pantographs &amp; Wires 及其前置。多人游戏两端使用同版 Connected Loft。施工时使用创造或旁观编辑模式，并取得等级 2 的命令权限。</p></details>
 
 <h3>1　告诉工具要铺什么</h3>
 <p>在世界里找一段平直的单线，连同下方的轨基一起框选，复制到 <strong>Axiom 剪贴板</strong>。这段实物就是轨基模板。选区里放一列直轨，让工具知道钢轨中心和铺设方向。直轨可以沿南北或东西摆放，杆架留到架网时再复制。</p>
@@ -97,6 +97,8 @@ dl{margin:.75em 0}dt{font-weight:bold;margin-top:.85em}dd{margin:.05em 0 .65em}f
 <p>放大主线，右键<strong>位于线路中间</strong>的草稿节点，点「从此节点分岔」，再在前方偏左或偏右的位置左键放下支线的下一点。想从同一岔心再分出一股，先在左栏点「编辑」切回主线，再点同一节点。自由端点的菜单提供续画。</p>
 <figure><img src="rail-guide-assets/network/19-offset-p2-menu.jpg" loading="lazy" alt="右键主线中间的 P2，弹出从此节点分岔"><figcaption>P2 能否设岔取决于它在当前线路上的位置。图中的 P2 是中间点，前后都有线路。</figcaption></figure>
 <p>主线已铺好时，右键可设岔的实轨中间节点，选「向左分岔」或「向右分岔」，朝所选侧的前方设点。支线首弯放不下时，将第一点沿主线方向放远一些。</p>
+
+<p><strong>移动单个草稿点。</strong>按住 <kbd>Shift</kbd>，用右键拖动节点方块或旁边的 P 编号。先按右键也可以，在松开右键前补按 Shift。黄色线显示移动预览，在地图内松开右键确认。要平移地图，直接右拖或中键拖动。绿色方框是已铺实轨，需在草稿上编辑。</p>
 
 <p><strong>挪动已连接的草稿线路。</strong>点左栏「编辑」选中主线、支线或渡线，按 <kbd>Ctrl+A</kbd>，再按住 <kbd>Shift</kbd> 用右键拖动。只想挪岔心时，直接 Shift 右拖共用节点。相连股道的接点会一起移动，黄色线段提示受影响的范围。松开后检查实际曲线，按 <kbd>Ctrl+Z</kbd> 可一次撤销整组。绑定到已铺实轨的接点固定在原轨上。</p>
 

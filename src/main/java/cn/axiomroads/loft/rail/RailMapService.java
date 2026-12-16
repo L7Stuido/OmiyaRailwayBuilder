@@ -19,7 +19,11 @@ public final class RailMapService {
     private RailMapService() {}
     public static void request(ServerPlayer player,RailMapPackets.Request request,Consumer<RailMapPackets.Tile> reply) {
         RailServer.authorize(player,request.dimension());
-        if(request.keys().isEmpty()){var old=jobs.get(player.getUUID());if(old!=null&&old.request.session().equals(request.session()))cancel(player.getUUID());return;}
+        if(request.keys().isEmpty()){
+            var old=jobs.get(player.getUUID());
+            if(old!=null&&old.request.session().equals(request.session()))cancelTerrain(player.getUUID());
+            return;
+        }
         if(request.load()&&request.keys().stream().anyMatch(k->k.step()>4))throw new IllegalArgumentException("请放大地图后加载远处区块（采样间距不超过 4m）");
         for(var k:request.keys()) {
             double x=k.originX()+k.span()/2.0,z=k.originZ()+k.span()/2.0;
