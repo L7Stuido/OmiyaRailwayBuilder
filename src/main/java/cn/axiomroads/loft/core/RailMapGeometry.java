@@ -1,5 +1,6 @@
 package cn.axiomroads.loft.core;
 
+import cn.axiomroads.loft.core.RailPath.V;
 import java.util.*;
 
 /** Game-independent map coordinates and shared-edge marching squares. North is -Z. */
@@ -16,6 +17,26 @@ public final class RailMapGeometry {
     }
     public record Point(double x,double z) {}
     public record Line(double x1,double z1,double x2,double z2,int height) {}
+
+    /** A straight run bends only where a transverse drag separates a moved and a fixed point. */
+    public static int dragStraightMask(List<V> controls,int mask,Set<Integer> moved,V delta){
+        for(int start=0;start+2<controls.size();start++){
+            if((mask>>start & 3)!=3)continue;
+            int end=start+2;
+            while(end+1<controls.size()&&(mask & (1<<end))!=0)end++;
+            // Rounded interior controls may be off the axis. Use the same ends as RailPath.
+            var axis=controls.get(end).sub(controls.get(start));
+            double cross=axis.x()*delta.z()-axis.z()*delta.x();
+            if(Math.abs(cross)>1e-7*axis.horizontal()){
+                for(int i=start;i<end;i++){
+                    if(moved.contains(i)!=moved.contains(i+1))mask&=~(1<<i);
+                }
+            }
+            start=end-1;
+        }
+        return mask;
+    }
+
     public record View(double x,double z,double scale) {
         public View {if(!Double.isFinite(x)||!Double.isFinite(z)||!Double.isFinite(scale)||scale<.02||scale>16)throw new IllegalArgumentException("地图视图参数无效");x=Math.clamp(x,-WORLD_LIMIT,WORLD_LIMIT);z=Math.clamp(z,-WORLD_LIMIT,WORLD_LIMIT);}
         public Point world(double px,double py,double width,double height){return new Point(x+(px-width/2)/scale,z+(py-height/2)/scale);}

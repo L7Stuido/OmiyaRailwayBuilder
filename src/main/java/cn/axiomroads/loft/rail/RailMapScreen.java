@@ -61,6 +61,9 @@ public final class RailMapScreen extends Screen {
     private double pointerX,pointerY;
     private List<RailMapPoint> moving=List.of();
     private RailMapDrag drag;
+    private V previewDelta;
+    private final List<List<V>> dragLines=new ArrayList<>();
+    private String dragError="";
     private boolean leftAltHeld;
     private final Map<Integer,NavigableMap<Double,RailAnchors.Anchor>> anchorCache=new HashMap<>();
     private int anchorRevision=-1,angleStep,dragFrame=-1;
@@ -897,8 +900,8 @@ public final class RailMapScreen extends Screen {
             var lines=new TreeMap<Integer,List<V>>();handles.clear();
             for(var value:RailProject.others(current))try{
                 var tag=((CompoundTag)value).getCompound("Settings");var route=host.path(tag);var axis=host.axis(tag);
-                var samples=new ArrayList<V>();int count=Math.max(1,(int)Math.ceil(route.length()/4));
-                for(int i=0;i<=count;i++)samples.add(axis.at(route,route.length()*i/count));int id=((CompoundTag)value).getInt("Id");lines.put(id,samples);handles.put(id,RailMapPoint.handles(id,tag,route,axis));
+                int id=((CompoundTag)value).getInt("Id");
+                lines.put(id,sampleLine(route,axis,false));handles.put(id,RailMapPoint.handles(id,tag,route,axis));
             }catch(IllegalArgumentException incomplete){
                 var entry=(CompoundTag)value;int id=entry.getInt("Id");
                 handles.put(id,RailMapPoint.handles(id,entry.getCompound("Settings"),null,RailMapAxis.ZERO));
@@ -912,9 +915,7 @@ public final class RailMapScreen extends Screen {
         boolean grouped=current.getCompound("RailAnchors").contains("Starts");
         try{
             path=host.path(current);
-            var line=new ArrayList<V>();int n=Math.max(2,Math.min(4096,(int)Math.ceil(path.length())));
-            for(int i=0;i<=n;i++)line.add(mapAxis.at(path,path.length()*i/n));
-            polyline=List.copyOf(line);
+            polyline=sampleLine(path,mapAxis,true);
             handles.put(doc.activeId(),RailMapPoint.handles(doc.activeId(),current,path,mapAxis));
             if(grouped)continuedRails=host.continuationLines(current);
             geometryError="";
@@ -996,8 +997,9 @@ public final class RailMapScreen extends Screen {
         for(var point:moving.isEmpty()?selection:drag.points()){
             var at=point.position();var origin=screen(at.x(),at.z());
             var dest=screen(at.x()+delta.x(),at.z()+delta.z());
-            if(!moving.isEmpty())line(g,origin.x(),origin.z(),dest.x(),dest.z(),0xffffc35e,1);
-            g.renderOutline((int)dest.x()-7,(int)dest.z()-7,15,15,0xffffc35e);
+            int color=moving.isEmpty()||dragError.isEmpty()?0xffffc35e:0xffff514d;
+            if(!moving.isEmpty())line(g,origin.x(),origin.z(),dest.x(),dest.z(),color,1);
+            g.renderOutline((int)dest.x()-7,(int)dest.z()-7,15,15,color);
         }
         if(moving.isEmpty()&&selection.isEmpty()&&drawing&&shift()&&(extendFrom!=null||selected>=0&&selected<doc.state().points().size())&&inside(mouseX,mouseY)){
             var origin=drawingOrigin();var end=placementPoint(mouseX,mouseY,origin);
@@ -1050,6 +1052,7 @@ public final class RailMapScreen extends Screen {
         if(profileH>0)drawProfile(g,mouseX,mouseY);drawLabels(g);
         if(inside(mouseX,mouseY)){var p=view.world(mouseX-mapX,mouseY-mapY,mapW,mapH);short y=tiles.height(p.x(),p.z());String s=String.format(Locale.ROOT,"X %.0f  Z %.0f  地面 %s",p.x(),p.z(),y==RailMapGeometry.UNKNOWN?"未知":Short.toString(y));g.drawString(font,s,mapX+6,mapY+mapH-40,0xffffffff,false);}
         String feedback=message.isEmpty()||!invalidTransition.isEmpty()?geometryError:message;if(!conflicts.isEmpty())feedback="红色冲突 "+conflicts.size()+" 处 · "+feedback;
+        if(!moving.isEmpty()&&!dragError.isEmpty())feedback=dragError;
         g.drawString(font,font.plainSubstrByWidth(feedback==null?"":feedback,width-16),8,height-36,geometryError.isEmpty()?0xffe8d39c:0xffff8d82,false);
         g.drawString(font,font.plainSubstrByWidth(host.feedback(),width-16),8,height-24,0xffc4d6df,false);
         String hint=tab==4?"Ctrl 选实轨端点 · 右键设区间 · Shift 右拖柱脚 · 右键翻向":tab==5?"左键续画 · 右键分岔 · Ctrl 多选 · 右键建连接 · Shift 右拖 · 左 Alt 锁轴":tiles.sourceStatus()+" · "+tiles.message;
@@ -1261,35 +1264,40 @@ public final class RailMapScreen extends Screen {
         if(!moving.isEmpty()){dragX=x;dragY=y;}
         super.mouseMoved(x,y);
     }
+    private static List<V> sampleLine(RailPath route,RailMapAxis axis,boolean active){
+        int count=Math.clamp((int)Math.ceil(route.length()/(active?1:4)),1,4096);
+        var samples=new ArrayList<V>(count+1);
+        for(int i=0;i<=count;i++)samples.add(axis.at(route,route.length()*i/count));
+        return samples;
+    }
     private void drawDrag(GuiGraphics g,V delta){
-        for(var lane:drag.points().stream().map(RailMapPoint::lane).distinct().toList()){
-            var original=lane==doc.activeId()?polyline:inactiveLines.get(lane);
-            if(original==null||original.size()<2)continue;
-            // Show the displaced joint and the adjacent stretch while keeping fixed controls visible.
-            var weights=new TreeMap<Double,Double>();
-            for(var p:handles.get(lane))if(p.control()>=0&&Double.isFinite(p.station()))weights.put(p.station(),0d);
-            for(var p:drag.points())if(p.lane()==lane&&Double.isFinite(p.station()))weights.put(p.station(),1d);
-            var length=handles.get(lane).stream().mapToDouble(RailMapPoint::station).filter(Double::isFinite).max().orElse(0);
-            V last=null;double previousWeight=0;
-            for(int i=0;i<original.size();i++){
-                double s=length*i/(original.size()-1);
-                var a=weights.floorEntry(s);var b=weights.ceilingEntry(s);
-                double w=drag.whole(lane)?1:a==null||b==null?0:a.getKey().equals(b.getKey())?a.getValue():
-                    a.getValue()+(b.getValue()-a.getValue())*(s-a.getKey())/(b.getKey()-a.getKey());
-                var p=original.get(i).add(delta.mul(w));
-                if(last!=null&&(w!=0||previousWeight!=0)){
-                    var start=screen(last.x(),last.z());var end=screen(p.x(),p.z());
-                    line(g,start.x(),start.z(),end.x(),end.z(),0xffffc35e,2);
+        if(!delta.equals(previewDelta)){
+            previewDelta=delta;
+            dragLines.clear();
+            dragError="";
+            if(delta.horizontal()==0)return;
+            try{
+                var paths=drag.preview(delta,host::path);
+                for(int id:drag.lanes()){
+                    if(drag.whole(id)){
+                        var line=id==doc.activeId()?polyline:inactiveLines.get(id);
+                        if(line!=null)dragLines.add(line.stream().map(p->p.add(delta)).toList());
+                    }else if(paths.containsKey(id)){
+                        dragLines.add(sampleLine(paths.get(id),host.axis(drag.original(id)),id==doc.activeId()));
+                    }
                 }
-                last=p;previousWeight=w;
+            }catch(RuntimeException ex){
+                dragLines.clear();
+                dragError=Objects.toString(ex.getMessage(),"无法生成线路");
             }
         }
+        for(var line:dragLines)drawHighlight(g,line,0xffffc35e);
     }
     private void finishMove(V delta){
         if(delta.x()==0&&delta.z()==0)return;
         var result=drag.apply(delta,id->invalidLane=id,host::path);
         var routes=RailProject.routes(result.draft());
-        for(int id:moving.stream().map(RailMapPoint::lane).distinct().toList()){
+        for(int id:drag.lanes()){
             invalidLane=id;
             if(RailMapDocument.decode(routes.get(id)).points().size()>=2)host.path(routes.get(id)).trackStations();
         }
@@ -1511,6 +1519,7 @@ public final class RailMapScreen extends Screen {
         if(!selection.contains(pick)){selection.clear();selection.add(pick);}
         try{
             drag=new RailMapDrag(settings(),handles,selection,host::civilDesign);
+            previewDelta=null;
             moving=List.copyOf(selection);grabbed=pick;
             dragX=pointerX;dragY=pointerY;extendFrom=null;
             message="拖动所选节点 · 左 Alt 沿基准轴移动 · Esc 取消";
@@ -1630,7 +1639,7 @@ public final class RailMapScreen extends Screen {
         if(button==1&&!moving.isEmpty()){
             try{if(inside(x,y))finishMove(dragDelta(x,y));else message="已取消移动";}
             catch(RuntimeException ex){message=ex.getMessage();}
-            moving=List.of();rebuild();return true;
+            moving=List.of();drag=null;dragLines.clear();rebuild();return true;
         }return super.mouseReleased(x,y,button);}
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){if(!scene&&overDial(x,y)){setBase(baseK+(int)Math.signum(vertical));return true;}
         if(!scene&&inside(x,y)&&shift()&&drawing){

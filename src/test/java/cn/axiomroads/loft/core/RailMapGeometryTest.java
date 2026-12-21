@@ -1,11 +1,31 @@
 package cn.axiomroads.loft.core;
 
 import cn.axiomroads.loft.core.RailMapGeometry.*;
+import cn.axiomroads.loft.core.RailPath.V;
 import org.junit.jupiter.api.Test;
 import java.util.*;
+import static cn.axiomroads.loft.core.RailMapGeometry.dragStraightMask;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RailMapGeometryTest {
+    @Test void transverseDragReleasesOnlyTheBentPartsOfALockedRun(){
+        var points=List.of(new V(0,64,0),new V(0,64,96),new V(0,64,192),new V(0,64,288),new V(0,64,384));
+        var east=new V(1,0,0);
+        assertEquals(0b1001,dragStraightMask(points,15,Set.of(2),east));
+        assertEquals(0b1010,dragStraightMask(points,15,Set.of(1,2),east));
+        assertEquals(0b1110,dragStraightMask(points,15,Set.of(0),east));
+        assertEquals(15,dragStraightMask(points,15,Set.of(1),new V(0,0,3)));
+        assertEquals(15,dragStraightMask(points,15,Set.of(0,1,2,3,4),east));
+        assertEquals(1,dragStraightMask(points,1,Set.of(1),east));
+    }
+    @Test void axisComesFromRunEndsEvenWithARoundedInteriorPoint(){
+        var points=List.of(new V(0,64,0),new V(49,64,96),new V(96,64,192));
+        assertEquals(3,dragStraightMask(points,3,Set.of(1),new V(1,0,2)));
+        assertEquals(0,dragStraightMask(points,3,Set.of(1),new V(.25,0,0)));
+        var eastWest=List.of(new V(0,64,0),new V(96,64,0),new V(192,64,0));
+        assertEquals(0,dragStraightMask(eastWest,3,Set.of(1),new V(0,0,1)));
+        assertEquals(3,dragStraightMask(eastWest,3,Set.of(1),new V(-4,0,0)));
+    }
     @Test void projectionAndCursorAnchoredZoomWorkAcrossNegativeCoordinates() {
         for(double scale:new double[]{.02,.1,1,4,16}) {
             var v=new View(-8921.25,1301.75,scale);var w=v.world(31,217,780,420);var p=v.screen(w.x(),w.z(),780,420);

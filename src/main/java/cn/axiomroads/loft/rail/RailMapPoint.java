@@ -2,6 +2,7 @@ package cn.axiomroads.loft.rail;
 
 import cn.axiomroads.loft.core.RailAlignment;
 import cn.axiomroads.loft.core.RailCurveSpan;
+import cn.axiomroads.loft.core.RailMapGeometry;
 import cn.axiomroads.loft.core.RailPath;
 import cn.axiomroads.loft.core.RailPath.V;
 import net.minecraft.nbt.*;
@@ -78,25 +79,45 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
         }
         int dx=(int)Math.round(delta.x()),dz=(int)Math.round(delta.z());
         var remainder=new V(delta.x()-dx,0,delta.z()-dz);
-        if(!inserted.isEmpty()||remainder.length()>1e-9){
-            var knots=path.controlStations();int added=0,mask=spec.straightMask();
-            for(var p:inserted){
-                int pos=0;while(pos<knots.size()&&knots.get(pos)<p.station)pos++;
-                require(pos>0&&pos<knots.size(),"请选择线路内部节点");
-                int index=pos+added++;
-                var tag=new CompoundTag();
-                tag.putInt("X",(int)Math.floor(p.baseline.x()-spec.shiftX()));tag.putInt("Y",(int)Math.floor(p.baseline.y()));tag.putInt("Z",(int)Math.floor(p.baseline.z()-spec.shiftZ()));
-                points.add(index,tag);indices.replaceAll((key,i)->i>=index?i+1:i);indices.put(p,index);
-                int low=(1<<index)-1;
-                mask=(mask&low)|((mask&~low)<<1)|((mask&(1<<(index-1)))<<1);
-            }
+        var knots=path==null?List.<Double>of():path.controlStations();
+        int added=0,mask=spec.straightMask();
+        for(var p:inserted){
+            int pos=0;while(pos<knots.size()&&knots.get(pos)<p.station)pos++;
+            require(pos>0&&pos<knots.size(),"请选择线路内部节点");
+            int index=pos+added++;
+            var tag=new CompoundTag();
+            tag.putInt("X",(int)Math.floor(p.baseline.x()-spec.shiftX()));tag.putInt("Y",(int)Math.floor(p.baseline.y()));tag.putInt("Z",(int)Math.floor(p.baseline.z()-spec.shiftZ()));
+            points.add(index,tag);indices.replaceAll((key,i)->i>=index?i+1:i);indices.put(p,index);
+            int low=(1<<index)-1;
+            mask=(mask&low)|((mask&~low)<<1)|((mask&(1<<(index-1)))<<1);
+        }
+        var changed=new HashSet<>(indices.values());
+        int locked=mask;
+        if(spec.mode()==3&&mask!=0){
+            var controls=points.stream().map(t->penCenter((CompoundTag)t)).toList();
+            mask=RailMapGeometry.dragStraightMask(controls,mask,changed,delta);
+        }
+        int released=locked & ~mask;
+        if(!inserted.isEmpty()||remainder.length()>1e-9||released!=0&&path!=null){
             var edited=spec.mode()==3?spec:RailAlignment.Spec.nodes(0).shifted(spec.shiftX(),spec.shiftZ());
             // Remember sub-block centres at inserted nodes and at spacing-snap targets.
             var breaks=new TreeSet<>(knots);
             inserted.forEach(p->breaks.add(p.station));
             var stops=List.copyOf(breaks);
             var spans=new HashMap<Integer,RailCurveSpan>();
-            var changed=new HashSet<>(indices.values());
+            var shift=new V(spec.shiftX(),0,spec.shiftZ());
+            // Older drafts could store a one-block drag that was projected back onto the run.
+            // Rebase newly exposed interior controls before adding the requested displacement.
+            for(int i=1;released!=0&&i+1<stops.size();i++){
+                int adjacent=3<<(i-1);
+                if((locked & adjacent)!=adjacent||(released & adjacent)==0)continue;
+                int old=knots.indexOf(stops.get(i));
+                if(old<0||spec.spans().containsKey(old-1)||spec.spans().containsKey(old))continue;
+                var original=path.at(stops.get(i)).sub(shift);
+                var tag=points.getCompound(i);
+                tag.putInt("X",(int)Math.floor(original.x()));
+                tag.putInt("Z",(int)Math.floor(original.z()));
+            }
             int source=0;
             for(int i=0;i+1<stops.size();i++){
                 double from=stops.get(i),to=stops.get(i+1);
@@ -104,13 +125,15 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
                 var shape=spec.spans().get(source);
                 boolean split=from!=knots.get(source)||to!=knots.get(source+1);
                 boolean fractional=remainder.length()>1e-9&&(changed.contains(i)||changed.contains(i+1));
-                if(split||fractional&&shape==null){
-                    var shift=new V(spec.shiftX(),0,spec.shiftZ());
+                boolean unlocked=(released & (1<<i))!=0;
+                if(split||(fractional||unlocked)&&shape==null){
                     V first=penCenter(points.getCompound(i)).add(shift),last=penCenter(points.getCompound(i+1)).add(shift);
                     if(route.contains(RailLaneLevel.Y)){
                         first=new V(first.x(),path.at(from).y(),first.z());last=new V(last.x(),path.at(to).y(),last.z());
                     }
-                    shape=RailCurveSpan.capture(path,from,to,first,last);
+                    // When a rounded point leaves a straight run, keep its visible centre.
+                    if(split||fractional||path.at(from).sub(first).horizontal()>1e-7||path.at(to).sub(last).horizontal()>1e-7)
+                        shape=RailCurveSpan.capture(path,from,to,first,last);
                 }
                 if(fractional){
                     var start=shape.startOffset();var end=shape.endOffset();
@@ -122,6 +145,8 @@ record RailMapPoint(int lane,int control,double station,V position,V baseline) {
             var alignment=RailAlignmentIO.save(edited.withSpans(spans));
             alignment.putInt("StraightMask",mask);
             route.put("RailAlignment",alignment);
+        }else if(released!=0){
+            route.getCompound("RailAlignment").putInt("StraightMask",mask);
         }
         for(int i:indices.values()){
             var tag=points.getCompound(i);
