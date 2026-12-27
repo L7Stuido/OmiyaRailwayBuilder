@@ -21,6 +21,92 @@ import static cn.axiomroads.loft.road.RoadProject.*;
 @GameTestHolder("axiom_connected_loft")
 @PrefixGameTestTemplate(false)
 public class RoadGameTests {
+    @GameTest(template="empty",timeoutTicks=500,batch="roads65")
+    public static void autoSurveyRoadAndOpenVerge(GameTestHelper h){
+        var world=h.getLevel();
+        var origin=h.absolutePos(new BlockPos(6300,121,7400));
+        var center=new V(origin.getX()+.5,origin.getY(),origin.getZ()+.5);
+        var main=road(1,center,Profile.standard(11,2,false),new V(-80,0,0),new V(80,0,0));
+        var previous=new Design(List.of(main),Map.of(),false,true,5);
+        var old=RoadTemplate.resolve(RoadPlanner.plan(previous),previous,Map.of());
+        var near=origin.offset(0,0,6);
+        var far=near.east(38);
+        var bar=Blocks.IRON_BARS.defaultBlockState();
+        old.put(near,bar);
+        old.put(far,bar);
+        var registry=BuiltInRegistries.BLOCK;
+        var pole=registry.get(ResourceLocation.parse("yuushya:utility_pole"));
+        var lamp=registry.get(ResourceLocation.parse("yuushya:road_light"));
+        var head=origin.offset(0,6,-5);
+        if(lamp!=Blocks.AIR){
+            for(int y=0;y<6;y++)old.put(origin.offset(0,y,-6),pole.defaultBlockState());
+            old.put(head,lamp.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,Direction.NORTH));
+        }
+        old.forEach((pos,state)->world.setBlock(pos,state,2));
+        var branch=road(1,center,Profile.standard(9,2,false),new V(0,0,-52),new V(0,0,52));
+        var draft=new Design(List.of(branch),Map.of(),false,true,5);
+        var measured=RoadDiscovery.discover(draft,world::getBlockState);
+        h.assertTrue(measured.roads().size()==2,"old road count "+measured.roads().size());
+        var found=measured.roads().getLast();
+        h.assertTrue(found.existing()&&found.profile().width()==11&&found.profile().left()==2&&found.profile().right()==2,"profile "+found.profile());
+        h.assertTrue(found.profile().stripes().size()==3,"lost markings "+found.profile());
+        var plan=RoadPlanner.plan(measured);
+        h.assertTrue(plan.issues().isEmpty()&&plan.nodes().size()==1&&plan.nodes().getFirst().arms().size()==4,"crossing "+plan.nodes()+plan.issues());
+        h.assertTrue(plan.nodes().getFirst().center().distance(center)<.01,"shifted crossing "+plan.nodes());
+        h.assertTrue(RoadDiscovery.discover(measured,world::getBlockState)==measured,"detected same road twice");
+        var clear=Roadside.openings(measured,plan,world::getBlockState);
+        h.assertTrue(clear.containsKey(near)&&!clear.containsKey(far),"verge "+clear);
+        if(lamp!=Blocks.AIR)h.assertTrue(clear.containsKey(head)&&clear.containsKey(origin.offset(0,0,-6)),"lamp detached");
+        var changes=RoadTemplate.resolve(plan,measured,Map.of());
+        clear.keySet().forEach(pos->changes.putIfAbsent(pos,Blocks.AIR.defaultBlockState()));
+        h.assertTrue(changes.keySet().stream().noneMatch(pos->Math.abs(pos.getX()-origin.getX())>22),"replaced distant road");
+        changes.forEach((pos,state)->world.setBlock(pos,state,2));
+        h.assertTrue(world.getBlockState(near).isAir()&&world.getBlockState(far)==bar,"wrong opening");
+        h.assertTrue(world.getBlockState(origin.below())==RoadTemplate.tile(false,false,0,0),"old centre stripe");
+        h.succeed();
+    }
+
+    @GameTest(template="empty",timeoutTicks=500,batch="roads65")
+    public static void autoSurveyAnglesAndLayers(GameTestHelper h){
+        var center=new V(-310.5,76.5,-144.5);
+        for(int angle:new int[]{0,30,45,90,120}){
+            double radians=Math.toRadians(angle);
+            V dir=new V(Math.cos(radians),0,Math.sin(radians));
+            V across=new V(-dir.z(),0,dir.x());
+            var main=road(1,center,Profile.standard(11,0,true),dir.mul(-90),dir.mul(90));
+            var original=new Design(List.of(main),Map.of(),false,true,5);
+            var old=RoadTemplate.resolve(RoadPlanner.plan(original),original,Map.of());
+            java.util.function.Function<BlockPos,BlockState> read=pos->old.getOrDefault(pos,Blocks.AIR.defaultBlockState());
+            h.assertTrue(RoadDiscovery.discover(original,read)==original,"self detection "+angle);
+            for(int dy:new int[]{0,3,7}){
+                var branch=road(1,center.add(new V(0,dy,0)),Profile.standard(7,0,false),across.mul(-55),across.mul(dy==0?-5:55));
+                var draft=new Design(List.of(branch),Map.of(),false,true,5);
+                var withOld=RoadDiscovery.discover(draft,read);
+                var plan=RoadPlanner.plan(withOld);
+                h.assertTrue(plan.nodes().size()==1,"missing or duplicate node "+angle+" "+dy+" "+plan.nodes());
+                var node=plan.nodes().getFirst();
+                h.assertTrue(node.kind()==(dy==0?Join.CROSS:Join.OVERPASS)&&node.arms().size()==(dy==0?3:4),"wrong join "+node);
+                h.assertTrue((dy==3)==!plan.issues().isEmpty(),"clearance "+angle+plan.issues());
+                h.assertTrue(node.center().distance(center)<1.25&&withOld.roads().getLast().profile().concrete(),"axis "+angle+" "+node+withOld.roads().getLast().profile());
+                if(dy==7)h.assertTrue(plan.blocks().stream().noneMatch(b->b.road()!=1),"bridge changed lower road");
+            }
+        }
+        var main=road(1,center,Profile.standard(11,0,false),new V(-86,0,0),new V(86,0,0));
+        var previous=new Design(List.of(main),Map.of(),false,true,5);
+        var old=RoadTemplate.resolve(RoadPlanner.plan(previous),previous,Map.of());
+        var ramp=road(1,center,Profile.standard(5,0,false),new V(-60,-2,24),new V(0,0,6)).options(Flow.FORWARD,false,false);
+        var merged=RoadDiscovery.discover(new Design(List.of(ramp),Map.of(),false,true,5),pos->old.getOrDefault(pos,Blocks.AIR.defaultBlockState()));
+        var mergePlan=RoadPlanner.plan(merged);
+        h.assertTrue(mergePlan.nodes().size()==1&&mergePlan.nodes().getFirst().kind()==Join.MERGE&&mergePlan.issues().isEmpty(),"merge "+mergePlan.nodes()+mergePlan.issues());
+        var more=new HashMap<>(old);
+        old.forEach((pos,state)->more.put(pos.south(58),state));
+        var branch=road(1,center,Profile.standard(7,0,false),new V(0,0,-48),new V(0,0,110));
+        var both=RoadDiscovery.discover(new Design(List.of(branch),Map.of(),false,true,5),pos->more.getOrDefault(pos,Blocks.AIR.defaultBlockState()));
+        var bothPlan=RoadPlanner.plan(both);
+        h.assertTrue(bothPlan.nodes().size()==2&&bothPlan.issues().isEmpty(),"two crossings "+bothPlan.nodes()+bothPlan.issues());
+        h.succeed();
+    }
+
     @GameTest(template="empty",timeoutTicks=500,batch="roads59")
     public static void roadsideFixtures(GameTestHelper h) {
         var registry=BuiltInRegistries.BLOCK;

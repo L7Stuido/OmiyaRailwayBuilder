@@ -93,7 +93,7 @@ final class RoadJunctions {
         for(int index=0;index<hits.size();index++){
             Hit hit=hits.get(index);
             var key=new Key(a.route.id(),b.route.id(),index);
-            if(end(a,hit.a)&&!end(b,hit.b))classify(key,b,hit.b,a,hit.a);
+            if(!end(b,hit.b)&&(end(a,hit.a)||b.route.existing()))classify(key,b,hit.b,a,hit.a);
             else classify(key,a,hit.a,b,hit.b);
         }
     }

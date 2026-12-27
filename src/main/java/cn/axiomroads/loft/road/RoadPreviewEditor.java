@@ -7,7 +7,6 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.moulberry.axiom.render.VertexConsumerProvider;
 import cn.axiomroads.loft.core.RailPath.V;
 import cn.axiomroads.loft.road.RoadProject.Design;
-import cn.axiomroads.loft.road.RoadProject.Plan;
 import com.moulberry.axiom.UserAction;
 import com.moulberry.axiom.gizmo.Gizmo;
 import com.moulberry.axiom.render.AxiomWorldRenderContext;
@@ -31,7 +30,7 @@ final class RoadPreviewEditor {
     private final GizmoList tools = new GizmoList();
     private final List<Handle> handles = new ArrayList<>();
     private Design dragStart, displayed, calculating;
-    private CompletableFuture<Plan> pending;
+    private CompletableFuture<RoadClient.Preview> pending;
     private int undoCount, redoCount;
     private long nextRefresh;
     private boolean cancelled;
@@ -176,7 +175,7 @@ final class RoadPreviewEditor {
             displayed = calculating;
             if (displayed == client.design) {
                 try {
-                    client.applyPreview(pending.join(), displayed, region);
+                    client.applyPreview(pending.join(), region);
                 } catch (RuntimeException ex) {
                     Throwable reason = ex instanceof CompletionException ? ex.getCause() : ex;
                     client.invalidate(region);
@@ -189,10 +188,10 @@ final class RoadPreviewEditor {
         client.message = "更新公路预览…";
         long now = System.nanoTime();
         if (dragStart != null && now < nextRefresh) return;
-        nextRefresh = now + 100_000_000L;
+        nextRefresh = now + (client.autoSurvey ? 200_000_000L : 100_000_000L);
         Design snapshot = client.design;
         calculating = snapshot;
-        pending = CompletableFuture.supplyAsync(() -> RoadPlanner.plan(snapshot));
+        pending = CompletableFuture.supplyAsync(() -> client.calculate(snapshot));
     }
 
     void close() {

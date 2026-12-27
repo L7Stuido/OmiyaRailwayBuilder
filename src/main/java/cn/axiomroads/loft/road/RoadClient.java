@@ -32,7 +32,9 @@ import static cn.axiomroads.loft.road.RoadProject.*;
 
 public final class RoadClient {
     private final ClientLevel level=Minecraft.getInstance().level;
-    public Design design=Design.empty();
+    public volatile Design design=Design.empty();
+    public volatile boolean autoSurvey=true;
+    public record Preview(Design measured,Plan plan,Map<BlockPos,BlockState> openings,boolean localOnly){}
     public final Map<Integer,RoadTemplate> templates=new TreeMap<>();
     public final Deque<Design> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     public View view;
@@ -123,26 +125,35 @@ public final class RoadClient {
         var mask=MaskManager.getDestMask();
         return pos->AxiomMaskCompat.test(mask,context,pos.getX(),pos.getY(),pos.getZ());
     }
-    public void preview(Plan plan,ChunkedBlockRegion region){
+    public Preview calculate(Design snapshot){
+        return new RoadScan(level,this,snapshot).calculate(autoSurvey);
+    }
+    public void preview(Preview preview,ChunkedBlockRegion region){
         if(!valid())throw new IllegalStateException("世界已切换，请重新打开地图");
-        applyPreview(plan,design,region);
+        applyPreview(preview,region);
         editor=new RoadPreviewEditor(this,region);
     }
-    void applyPreview(Plan plan,Design snapshot,ChunkedBlockRegion region){
+    void applyPreview(Preview preview,ChunkedBlockRegion region){
         placement=null;
+        Plan plan=preview.plan();
         conflicts=plan.issues();
         draft=Map.of();
-        var blocks=RoadTemplate.resolve(plan,snapshot,templates);
+        var blocks=RoadTemplate.resolve(plan,preview.measured(),templates);
+        var air=net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+        for(var pos:preview.openings().keySet())blocks.putIfAbsent(pos,air);
         if(!conflicts.isEmpty()){
             draft=blocks;
             render(region);
             message="仅可调整 · "+conflicts.size()+" 处冲突 · "+conflicts.getFirst().reason();
             return;
         }
-        placement=RoadPlacement.preview(level,blocks,keep,allowed(new MaskContext(level)));
+        placement=RoadPlacement.preview(level,blocks,keep,allowed(new MaskContext(level)),preview.openings());
         render(region);
-        int remote=blocks.size()-placement.expected().size();
-        message="预览 "+blocks.size()+" 格"+(remote>0?"，其中 "+remote+" 格施工时远程核对":"")+"，Enter 施工";
+        int detected=preview.measured().roads().size()-design.roads().size();
+        message="预览 "+blocks.size()+" 格"+(detected>0?" · 识别既有路 "+detected+" 条":"")
+            +(preview.localOnly()?" · 仅勘测已加载区块":"")
+            +(preview.openings().isEmpty()?"":" · 清理路侧 "+preview.openings().size()+" 格")
+            +(placement.needsRemoteRead(level)?" · 施工时远程核对":"")+"，Enter 施工";
     }
     public void render(ChunkedBlockRegion region){
         region.clear();

@@ -16,7 +16,11 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 public record RoadPlacement(Map<BlockPos,BlockState> targets, Map<BlockPos,BlockState> expected) {
     public static RoadPlacement preview(Level level, Map<BlockPos,BlockState> blocks, boolean keep,
                                         Predicate<BlockPos> allowed) {
-        var expected = new HashMap<BlockPos,BlockState>();
+        return preview(level,blocks,keep,allowed,Map.of());
+    }
+    static RoadPlacement preview(Level level, Map<BlockPos,BlockState> blocks, boolean keep,
+                                 Predicate<BlockPos> allowed,Map<BlockPos,BlockState> surveyed) {
+        var expected = new HashMap<>(surveyed);
         var iterator = blocks.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -28,6 +32,8 @@ public record RoadPlacement(Map<BlockPos,BlockState> targets, Map<BlockPos,Block
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             if (chunk == null) continue;
             BlockState state = chunk.getBlockState(pos);
+            if(surveyed.containsKey(pos)&&!state.equals(surveyed.get(pos)))
+                throw new IllegalStateException("勘测后路侧发生变化，请重新预览 "+pos.toShortString());
             if (state.equals(entry.getValue())) {
                 iterator.remove();
                 continue;

@@ -45,13 +45,7 @@ public final class RoadTemplate {
                 var state=data.get(new BlockPos(x,base,z));
                 int value=code(state,true);
                 if(state!=null&&id(state).startsWith("k_roads:c"))concrete=true;
-                pattern.add(switch(value){
-                    case 101,106,125 -> 125;
-                    case 102,109,126 -> 126;
-                    case 112,116 -> 112;
-                    case 113,117 -> 113;
-                    default -> 0;
-                });
+                pattern.add(stripeCode(value));
             }
             if(pattern.stream().anyMatch(v->v!=0))lines.add(new Stripe(x-(min+end)*.5,pattern));
         }
@@ -86,6 +80,15 @@ public final class RoadTemplate {
         });
         reflected=new RoadTemplate(blocks,width,period);
         return reflected;
+    }
+    static int stripeCode(int code){
+        return switch(code){
+            case 101,106,125 -> 125;
+            case 102,109,126 -> 126;
+            case 112,116 -> 112;
+            case 113,117 -> 113;
+            default -> 0;
+        };
     }
     static String id(BlockState state){return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();}
     static int code(BlockState state,boolean wool){
@@ -159,7 +162,7 @@ public final class RoadTemplate {
             if(b.walk()){
                 var slab=Blocks.SMOOTH_STONE_SLAB.defaultBlockState();
                 states.put(pos,b.half()?slab:Blocks.SMOOTH_STONE.defaultBlockState());
-                if(!crossing&&template==null){
+                if(!crossing&&template==null&&!r.existing()){
                     if(b.half())states.put(pos,Blocks.SMOOTH_STONE.defaultBlockState());
                     else states.put(pos.above(),slab);
                 }

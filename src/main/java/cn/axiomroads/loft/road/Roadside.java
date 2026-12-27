@@ -3,6 +3,7 @@ package cn.axiomroads.loft.road;
 import cn.axiomroads.loft.core.RailPath.V;
 import cn.axiomroads.loft.road.RoadProject.Block;
 import java.util.*;
+import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -10,11 +11,12 @@ import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.*;
 
 /** Place discrete equipment once per template station, independently of the pavement raster. */
-final class Roadside {
+public final class Roadside {
     private record Part(BlockPos offset, BlockState state) {}
     private static final class Fixture {
         final List<Part> lamp = new ArrayList<>();
@@ -34,6 +36,61 @@ final class Roadside {
 
     private static boolean railing(BlockState state) {
         return state.getBlock() instanceof IronBarsBlock || state.getBlock() instanceof FenceBlock;
+    }
+
+    /** Only open a measured verge where it becomes a driving surface. Record original
+     * states so a later edit cannot turn a planned fixture removal into a blind erase. */
+    public static Map<BlockPos,BlockState> openings(RoadProject.Design design,RoadProject.Plan plan,
+                                                   Function<BlockPos,BlockState> read) {
+        var roads=design.roads().stream().filter(r->r.existing()&&r.points().size()>1).map(RoadAxis::new).toList();
+        if(roads.isEmpty())return Map.of();
+        var remove=new HashMap<BlockPos,BlockState>();
+        for(Block cell:plan.blocks()){
+            if(!cell.modified()||cell.walk())continue;
+            var base=new BlockPos(cell.x(),cell.y(),cell.z());
+            var foot=base.above();
+            var state=read.apply(foot);
+            if(state.isAir())continue;
+            var p=new V(cell.x()+.5,cell.top()*.5,cell.z()+.5);
+            boolean verge=false;
+            for(var axis:roads){
+                var near=axis.nearest(p);
+                if(Math.abs(near.position().y()-p.y())>1)continue;
+                int sign=p.sub(near.position()).dot(RoadProject.side(axis.dir(near.s())))<0?-1:1;
+                double depth=near.distance()-axis.half();
+                if(depth>=-.75&&depth<=Math.max(1,axis.route.profile().verge(sign))+.5){
+                    verge=true;
+                    break;
+                }
+            }
+            if(!verge)continue;
+            if(state.getBlock() instanceof SlabBlock&&RoadDiscovery.pavement(read.apply(base))){
+                remove.put(foot,state);
+                foot=foot.above();
+                state=read.apply(foot);
+            }
+            if(railing(state)){
+                remove.put(foot,state);
+            }else if(RoadTemplate.id(state).equals("yuushya:utility_pole")){
+                var parts=new HashMap<BlockPos,BlockState>();
+                while(parts.size()<32&&RoadTemplate.id(state).equals("yuushya:utility_pole")){
+                    parts.put(foot,state);
+                    foot=foot.above();
+                    state=read.apply(foot);
+                }
+                // Confirm the facing and support of the head before removing a whole lamp.
+                for(Direction dir:Direction.Plane.HORIZONTAL){
+                    var head=foot.relative(dir);
+                    var lamp=read.apply(head);
+                    if(RoadTemplate.id(lamp).equals("yuushya:road_light")&&lamp.hasProperty(HORIZONTAL_FACING)
+                        &&lamp.getValue(HORIZONTAL_FACING)==dir.getOpposite()){
+                        remove.putAll(parts);
+                        remove.put(head,lamp);
+                    }
+                }
+            }
+        }
+        return remove;
     }
 
     boolean capture(BlockPos pos, BlockState state, Map<BlockPos,BlockState> source) {

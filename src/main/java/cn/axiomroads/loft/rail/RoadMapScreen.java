@@ -23,6 +23,7 @@ public final class RoadMapScreen extends Screen {
     private final ExecutorService worker=Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("Road preview").factory());
     private Future<?> job;
     private Plan plan;
+    private RoadClient.Preview calculated;
     private String status="";
     private static final int SIDEBAR=118, HEADER=20, ROW=16, BUTTON=14;
     private static final int ACTION=0xff214573, CHOICE=0xff1c304e, PRIMARY=0xff12634e, DELETE=0xff643741;
@@ -114,17 +115,33 @@ public final class RoadMapScreen extends Screen {
         int ticket=++revision;
         var snapshot=client.design;
         plan=null;
+        calculated=null;
         status="计算路网…";
+        boolean moving=dragging;
         axes=List.of();
         job=worker.submit(()->{
             try{
-                var sampled=snapshot.roads().stream().filter(r->r.points().size()>1).map(RoadAxis::new).toList();
-                minecraft.execute(()->{if(ticket==revision)axes=sampled;});
-                Plan next=RoadPlanner.plan(snapshot);
+                if(moving){
+                    var lines=snapshot.roads().stream().filter(r->r.points().size()>1).map(RoadAxis::new).toList();
+                    minecraft.execute(()->{if(revision==ticket)axes=lines;});
+                    var provisional=RoadPlanner.plan(snapshot);
+                    minecraft.execute(()->{
+                        if(ticket!=revision)return;
+                        plan=provisional;
+                        status=client.autoSurvey?"松开后勘测沿线既有路":"拖动控制点";
+                    });
+                    return;
+                }
+                var result=client.calculate(snapshot);
+                var sampled=result.measured().roads().stream().filter(r->r.points().size()>1).map(RoadAxis::new).toList();
+                Plan next=result.plan();
                 minecraft.execute(()->{
                     if(revision!=ticket)return;
+                    axes=sampled;
+                    calculated=result;
                     plan=next;
-                    status=next.issues().isEmpty()?next.nodes().size()+" 处接点 · "+next.blocks().size()+" 格":
+                    int count=result.measured().roads().size()-snapshot.roads().size();
+                    status=next.issues().isEmpty()?(result.localOnly()?"仅勘测已加载区块 · ":"")+(count==0?"":"自动识别 "+count+" 条既有路 · ")+next.nodes().size()+" 处接点 · "+next.blocks().size()+" 格":
                         next.issues().getFirst().reason();
                 });
             }catch(RuntimeException ex){
@@ -135,7 +152,7 @@ public final class RoadMapScreen extends Screen {
     private static String error(Exception ex){return Objects.toString(ex.getMessage(),"计算失败，请检查控制点");}
     private void preview(){
         if(plan==null)return;
-        client.preview(plan,region);
+        client.preview(calculated,region);
         onClose();
     }
     private void center(V p){client.view=new View(p.x(),p.z(),client.view.scale());}
@@ -274,6 +291,9 @@ public final class RoadMapScreen extends Screen {
     }
     private void settings(Settings options){
         var d=client.design;
+        // Pin measured axes when editing their junction. This keeps route and arm ids
+        // stable across reordering, undo, saving and reopening the project.
+        if(selected.second()>d.roads().size())d=calculated.measured();
         var map=new HashMap<>(d.options());
         map.put(selected,options);
         change(new Design(d.roads(),map,d.leftHand(),d.halves(),d.clearance()));
@@ -327,6 +347,10 @@ public final class RoadMapScreen extends Screen {
                 var result=a.existing()?new Route(a.id(),a.points(),p,a.flow(),false,a.highway(),false,0):RoadSurvey.scan(minecraft.level,a);
                 client.point=0;
                 replace(result);
+            });
+            choice(g,"自动识别既有路  "+(client.autoSurvey?"开":"关"),()->{
+                client.autoSurvey=!client.autoSurvey;
+                update();
             });
             head(g,"道路断面",0xff7bdbc0);
             pair(g,"读剪贴板",ACTION,this::importTemplate,"模板 "+a.template(),CHOICE,client.templates.isEmpty()?null:this::nextTemplate);
@@ -464,7 +488,8 @@ public final class RoadMapScreen extends Screen {
             int step=Math.floorMod((int)Math.round(Math.atan2(dir.z(),dir.x())*4/Math.PI),8);
             if(route.flow()==Flow.REVERSE)step=(step+4)%8;
             String arrow=route.flow()==Flow.BOTH?"双向":String.valueOf("→↘↓↙←↖↑↗".charAt(step));
-            mapLabel(g,"路"+route.id()+" "+arrow,sx(pos.x())+3,sz(pos.z())-(int)(12*uiScale),color);
+            String name=route.id()>client.design.roads().size()?"既有路 · "+route.profile().width()+" 格":"路"+route.id()+" "+arrow;
+            mapLabel(g,name,sx(pos.x())+3,sz(pos.z())-(int)(12*uiScale),color);
         }
         for(Route route:client.design.roads()){
             for(int i=0;i<route.points().size();i++){
@@ -515,7 +540,7 @@ public final class RoadMapScreen extends Screen {
             g.fill(SIDEBAR-2,top,SIDEBAR,top+thumb,0xff6799c7);
         }
         row=3;
-        boolean canPreview=plan!=null&&(!plan.blocks().isEmpty()||!plan.issues().isEmpty());
+        boolean canPreview=calculated!=null&&(!plan.blocks().isEmpty()||!plan.issues().isEmpty());
         pair(g,"三维预览",PRIMARY,canPreview?this::preview:null,"暂存返回",ACTION,this::onClose);
         int left=(int)Math.ceil(panel/uiScale),right=(int)(width/uiScale);
         g.fill(left,0,right,15,0xe5141c25);
@@ -549,7 +574,7 @@ public final class RoadMapScreen extends Screen {
         var points=active().points();
         double best=Double.POSITIVE_INFINITY;
         V snap=null;
-        for(Route route:client.design.roads()){
+        for(Route route:visibleRoads()){
             if(route==active()||route.points().size()<2)continue;
             var projected=new RoadAxis(route).nearest(pos);
             if(projected.distance()<best&&projected.distance()<=route.profile().half()+2){
@@ -610,7 +635,7 @@ public final class RoadMapScreen extends Screen {
             }
             V pos=world(x,y);
             if(button==1){
-                for(Route r:client.design.roads())if(r.points().size()>=2){
+                for(Route r:visibleRoads())if(r.points().size()>=2){
                     var near=new RoadAxis(r).nearest(pos);
                     if(near.distance()<=Math.max(2,r.profile().half())){
                         addRoad(near.position());
@@ -641,6 +666,7 @@ public final class RoadMapScreen extends Screen {
         if(dragging&&button==1){
             dragging=false;
             if(!original.equals(client.design))client.remember(original);
+            update();
         }
         return true;
     }
@@ -681,4 +707,7 @@ public final class RoadMapScreen extends Screen {
     }
     @Override public void onClose(){minecraft.setScreen(null);}
     @Override public boolean isPauseScreen(){return false;}
+    private List<Route> visibleRoads(){
+        return calculated==null?client.design.roads():calculated.measured().roads();
+    }
 }
