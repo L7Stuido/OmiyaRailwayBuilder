@@ -30,7 +30,7 @@ final class RailProject {
             var occupied=routes(draft).keySet();
             for(target=0;occupied.contains(target);target++){}
             result=draft.copy();result.remove(RailLaneLevel.Y);result.putBoolean("RailTrackAxis",true);result.put("PathPoints",new ListTag());result.put("RailAnchors",new CompoundTag());
-            result.remove("RailExisting");result.remove("RailSpanGroup");result.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.LEGACY));
+            result.remove("RailExisting");result.remove("RailExistingBed");result.remove("RailSpanGroup");result.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.LEGACY));
         }else{
             CompoundTag found=null;
             for(var t:records)if(((CompoundTag)t).getInt("Id")==target){found=(CompoundTag)t;break;}
@@ -87,6 +87,7 @@ final class RailProject {
             next.put("RailAlignment",RailAlignmentIO.save(RailAlignment.Spec.nodes(0)));
             next.put("RailAnchors",new CompoundTag());
             next.remove("RailExisting");
+            next.remove("RailExistingBed");
             next.remove("RailSpanGroup");
         }else if(removed.contains(active)){
             active=survivors.keySet().stream().filter(id->!survivors.get(id).contains("RailExisting"))
@@ -178,6 +179,19 @@ final class RailProject {
         require(!others(draft).isEmpty(),"工程中只有当前路径");
         var ids=new TreeSet<Integer>();for(var t:others(draft))ids.add(((CompoundTag)t).getInt("Id"));
         Integer id=ids.higher(active(draft));return slot(draft,id==null?ids.first():id,false);
+    }
+    static CompoundTag bedDraft(CompoundTag draft,List<RailExistingRoute> routes){
+        require(!routes.isEmpty(),"请先选择实轨区间");
+        var next=slot(draft,0,true);
+        var main=routes.getFirst();
+        next.put("RailExisting",main.save());
+        next.putBoolean("RailExistingBed",true);
+        if(routes.size()>1)next.put("RailSpanGroup",new RailSpanGroup(routes.subList(1,routes.size()),false,-1).save());
+        for(String key:List.of("RailTerrainAdaptive","RailTunnel","RailClearVegetation","RailSeparatePoles","RailWires"))
+            next.putBoolean(key,false);
+        next.putBoolean("RailBlocksPreview",true);
+        points(next,main.edges().getFirst().entry(),main.edges().getLast().exit());
+        return next;
     }
     static void points(CompoundTag settings,V first,V end){
         var points=new ListTag();

@@ -145,6 +145,7 @@ public final class RailConstructionQueue {
                 }
                 RailServer.finishApply(level,plan);
                 if(command.action()==2)RailServer.finishHistory(player,2);else RailServer.remember(player,command.dimension(),plan,before);
+                if(plan.designRequest().pavingExisting()){success(plan.bedSummary());return;}
                 success("已铺设 "+plan.routeCount+" 条路径、"+String.format(Locale.ROOT,"%.1f",plan.totalLength)+" 米线路、"+plan.curves.size()+" 段轨道、"+(plan.wires.size()+plan.terminalWires.size()+plan.pwWires.size())+" 段连线；"+(plan.vegetation().enabled()?"整树清理 "+plan.vegetationTrees+" 棵／植被 "+plan.vegetationBefore.size()+" 格，未确认树根或树冠的木结构 "+plan.vegetationSkipped+" 组未扩展清理；":"")+"曲线已保留，可用铁路撤销。");
             } catch(RuntimeException|LinkageError error){fail(error);}
         }

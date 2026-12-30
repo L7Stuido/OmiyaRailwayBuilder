@@ -38,11 +38,23 @@ public record RailRequest(List<RailPath.V> controls,RailTemplate base,RailTempla
         if(anchors.group()!=null)base=RailTransition.centered(base,anchors.group().starts().size());
         require(placement!=null,"缺少施工设置");
         require(vegetation!=null,"缺少植被清理设置");
-        if(placement.route().active())require(pole!=null&&!anchors.any()&&!tunnel&&!paving.enabled()&&!vegetation.enabled(),"既有线补网需要独立网架模板并禁用土建");
+        if(placement.route().active()){
+            require(!anchors.any()&&!tunnel&&!vegetation.enabled(),"既有线施工不能同时续建、开挖或清理植被");
+            if(paving.enabled())require(pole==null&&!wires&&!placement.bridge().enabled(),"既有线路基须单独补铺");
+            else require(pole!=null,"既有线补网需要独立网架模板");
+        }
         require(Double.isFinite(span)&&span>=4&&span<=48,"独立网架杆距必须在 4～48 格内");
         require(poleHeight>=-32&&poleHeight<=32,"网架高度偏移必须在 ±32 格内");
         require(Double.isFinite(cant)&&Math.abs(cant)<=15,"超高角度必须在 ±15° 内");
         require(Double.isFinite(grade)&&Math.abs(grade)<=70,"坡度必须在 ±70‰ 内");
+    }
+    boolean pavingExisting(){return placement.route().active()&&paving.enabled();}
+    static RailRequest existingBed(RailExistingRoute route,RailSpanGroup group,RailPaving settings){
+        require(route.active()&&settings.enabled(),"请先选择实轨区间并启用伪装猫路基");
+        var controls=List.of(route.edges().getFirst().entry(),route.edges().getLast().exit());
+        var reference=new RailTemplate("既有股道",List.of(new Seed(0,0,0,com.simibubi.create.AllBlocks.TRACK.getDefaultState())),1,1,List.of());
+        return new RailRequest(controls,reference,null,16,0,false,false,0,0,false,false,false,settings)
+            .placement(new RailPlacement(route,RailPlacement.Bridge.OFF,RailPlacement.Side.TEMPLATE,group));
     }
     public List<Seed> seeds(){return base.seeds();}
     public int width(){return base.width();}

@@ -188,10 +188,17 @@ public final class RailPlan {
         require(r.placement().side()==RailPlacement.Side.TEMPLATE||rails.size()==1,"选择网架侧别需要单线模板");
         path=createPath(r);totalLength=path.length();
         transition=r.anchors().group()==null?null:new RailTransition(path,r);
-        boolean onlyWire=r.placement().route().active();
-        require(!onlyWire||terrain==null,"既有线补网不执行地形土建");
+        boolean existing=r.placement().route().active();
+        require(!existing||terrain==null,"既有线施工不执行地形土建");
+        if(r.pavingExisting()){
+            poleCount=0;
+            RailPaver.existingBed(this,r.paving());
+            if(world!=null&&world.isClientSide())RailPaver.keepOpenCells(world,this);
+            deckWorld=null;
+            return;
+        }
         var structures=new RailStructures(this,r,List.copyOf(rails.values()));
-        if(!onlyWire){
+        if(!existing){
             structures.sweepBase();
             int baseRepairs=repaired;
             buildTracks(rails.values());
@@ -361,6 +368,7 @@ public final class RailPlan {
     }
     final Map<BlockPos,Double> nodeStations=new HashMap<>();
     RailRequest designRequest(){return request;}
+    String bedSummary(){return "已补铺伪装猫路基 "+pavingMaterials.size()+" 格，可用铁路撤销。";}
     Map<BlockPos,RailAnchors.Anchor> designNodes(){
         var all=new HashMap<>(plannedJunctions());
         if(curves.isEmpty())return all;

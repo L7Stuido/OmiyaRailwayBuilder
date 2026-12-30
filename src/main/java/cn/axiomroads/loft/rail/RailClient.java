@@ -70,6 +70,7 @@ public final class RailClient {
     private CompoundTag project=new CompoundTag();
     private RailSpanGroup spanGroup=RailSpanGroup.EMPTY;
     private RailExistingRoute existing=RailExistingRoute.EMPTY;
+    private boolean existingBed;
     private BlockPos existingStart;
     private Object routeLevel;
     private RailPlacement.Side mastSide=RailPlacement.Side.TEMPLATE;
@@ -183,14 +184,20 @@ public final class RailClient {
             int turn=0;if(ImGui.button("准星节点向左分岔"))turn=1;
             ImGui.sameLine();if(ImGui.button("向右分岔"))turn=-1;
             if(turn!=0)restoredSettings=branchAtCursor(draft(gizmos),turn);
-            if(ImGui.button("选补网起点")){existingStart=aimed();status="已选择补网起点 "+existingStart.toShortString();}
+            if(ImGui.button("选实轨起点")){existingStart=aimed();status="已选择实轨起点 "+existingStart.toShortString();}
             ImGui.sameLine();if(ImGui.button("选终点并识别轨道")){
-                require(existingStart!=null,"请先选补网起点");
+                require(existingStart!=null,"请先选实轨起点");
                 restoredSettings=overheadDraft(draft(gizmos),existingStart,aimed());
                 status="已识别原生轨道，请检查网架预览";
             }
+            if(ImGui.button("至此补铺伪装猫路基")){
+                require(existingStart!=null,"请先选实轨起点");
+                var route=RailExistingRoute.between(Minecraft.getInstance().level,existingStart,aimed());
+                restoredSettings=RailProject.bedDraft(draft(gizmos),List.of(route));
+                status="已选择实轨区间，请检查路基预览";
+            }
             if(ImGui.button("保存剪贴板网架用于补网"))capture(true);
-            if(existing.active())ImGui.textWrapped("既有线补网 · "+existing.edges().size()+" 段，轨道只读。");
+            if(existing.active())ImGui.textWrapped(existingBed?"既有线补铺 · 在「路基与开挖」调整材质及宽度":"既有线补网 · "+existing.edges().size()+" 段，轨道只读。");
         }catch(IllegalArgumentException ex){feedback(ex.getMessage());}
     }
     public void mapStart(){mapScene=null;mapBind();mapBase=previewState.request()!=null?previewState.request().base():savedBase;if(mapBase==null&&anchors.start()!=null)try{mapBase=RailClipboard.capture().longitudinal();}catch(RuntimeException ignored){}}
@@ -229,6 +236,10 @@ public final class RailClient {
     public void mapSurvey(){
         if(terrainAdaptive){survey();return;}
         var plan=previewState.plan();
+        if(plan!=null&&plan.designRequest().pavingExisting()){
+            status="伪装猫路基预览 "+plan.pavingMaterials.size()+" 格 · 施工时跳过已占位置";
+            return;
+        }
         if(plan!=null&&!plan.hasConflicts())status=plan.bridgeSummary().isEmpty()?"线路检查完成，可以施工":plan.bridgeSummary()+"。可以施工";
         else status=previewError.isEmpty()?"请检查施工冲突":previewError;
     }
@@ -326,8 +337,9 @@ public final class RailClient {
         }
         ImGui.popStyleColor(3);
         if(section("路基与开挖",0x60503b,false)){
-            if(ImGui.checkbox("坡道填隙（压路机伪装板）",paving.enabled())){paving=new RailPaving(!paving.enabled(),paving.center(),paving.left(),paving.right(),paving.sideWidth());changed=true;}
-            if(paving.enabled()) {
+            if(existingBed)ImGui.textWrapped("既有线补铺伪装猫路基");
+            else if(ImGui.checkbox("坡道填隙（压路机伪装板）",paving.enabled())){paving=new RailPaving(!paving.enabled(),paving.center(),paving.left(),paving.right(),paving.sideWidth());changed=true;}
+            if(existingBed||paving.enabled()) {
                 ImGui.textWrapped("点击方块选材，或拖入方块。");
                 changed|=pavingMaterial("中间",0);changed|=pavingMaterial("左侧",1);changed|=pavingMaterial("右侧",2);
                 if(ImGui.sliderInt("每侧填隙宽度（格）",pavingWidth,1,4)){paving=new RailPaving(true,paving.center(),paving.left(),paving.right(),pavingWidth[0]);changed=true;}
@@ -364,11 +376,15 @@ public final class RailClient {
     }
     public void clearPath() {
         mapScene=null;
-        invalidateSurvey();surveyRequested=false;previewState.clear();footprint=List.of();previewError="";anchors=RailAnchors.NONE;existing=RailExistingRoute.EMPTY;spanGroup=RailSpanGroup.EMPTY;
+        invalidateSurvey();surveyRequested=false;previewState.clear();footprint=List.of();previewError="";anchors=RailAnchors.NONE;existing=RailExistingRoute.EMPTY;existingBed=false;spanGroup=RailSpanGroup.EMPTY;
         // Clearing the editor is independent of an operation already running on the server.
         status=pending==0?"已清除钢笔路径和预览。":"已清除钢笔路径和预览，服务器施工仍在进行。";
     }
     private RailRequest requestFor(List<V> controls){
+        if(existingBed&&existing.active()){
+            var materials=new RailPaving(true,paving.center(),paving.left(),paving.right(),paving.sideWidth());
+            return RailRequest.existingBed(existing,spanGroup,materials);
+        }
         var base=existing.active()?referenceTemplate():separatePoles||terrainAdaptive||anchors.group()!=null&&savedBase!=null?savedBase:clipboardBase();
         if(trackAxis&&base!=null&&!existing.active())base=base.onTrackAxis();
         if(existing.active()){
@@ -601,7 +617,7 @@ public final class RailClient {
         if(mc.level==null||mc.getConnection()==null)return;
         if(!mc.getConnection().hasChannel(RailPackets.Command.TYPE)){feedback("服务端未安装此版本 Connected Loft，无法提交铁路施工。");return;}
         var request=action==0?previewState.request():null;
-        if(request!=null&&!request.placement().group().equals(RailSpanGroup.EMPTY)){
+        if(request!=null&&!request.pavingExisting()&&!request.placement().group().equals(RailSpanGroup.EMPTY)){
             var place=request.placement();request=request.placement(new RailPlacement(place.route(),place.bridge(),place.side(),place.group().signed(previewState.plan().spanSignature())));
         }
         pending=++sequence;
@@ -917,8 +933,9 @@ public final class RailClient {
         try {var tag=NbtIo.readCompressed(file,NbtAccounter.unlimitedHeap());if(tag.isEmpty())return;var data=RailPresets.decode(tag);for(var e:data.templates().entrySet())setTemplate(e.getKey(),e.getValue());}
         catch(IOException|IllegalArgumentException ex){status="已保存的铁路模板无法读取，请重新复制保存："+ex.getMessage();}
     }
-    public void save(CompoundTag t) {if(laneLevel!=null)t.putDouble(RailLaneLevel.Y,laneLevel);else t.remove(RailLaneLevel.Y);t.putBoolean("RailTrackAxis",trackAxis);if(!project.isEmpty())t.put(RailProject.KEY,project.copy());if(existing.active())t.put("RailExisting",existing.save());if(!spanGroup.equals(RailSpanGroup.EMPTY))t.put("RailSpanGroup",spanGroup.save());t.put("RailBridgeFine",new RailPlacement(RailExistingRoute.EMPTY,bridgeOptions(),mastSide).save());t.putInt("RailSelectedBend",alignment.selected[0]);t.putBoolean("RailOverrideSlope",overrideSlope);t.putInt("RailSlopeRise",slopeRise[0]);t.putInt("RailPierSpacing",pierSpacing[0]);t.putInt("RailPierMin",pierMin[0]);t.putInt("RailPierMax",pierMax[0]);t.putInt("RailPierEmbed",pierEmbed[0]);t.putBoolean("RailClearVegetation",clearVegetation);t.putInt("RailVegetationMargin",vegetationMargin[0]);t.putInt("RailVegetationAbove",vegetationAbove[0]);t.put("RailAnchors",anchors.save());t.put("RailAlignment",RailAlignmentIO.save(alignment.spec(grade[0])));t.putBoolean("RailPaving",paving.enabled());t.putInt("RailPavingWidth",paving.sideWidth());t.put("RailPavingCenter",net.minecraft.nbt.NbtUtils.writeBlockState(paving.center()));t.put("RailPavingLeft",net.minecraft.nbt.NbtUtils.writeBlockState(paving.left()));t.put("RailPavingRight",net.minecraft.nbt.NbtUtils.writeBlockState(paving.right()));t.putBoolean("RailRepair",repair);t.putBoolean("RailTunnel",tunnel);t.putFloat("RailSpan",span[0]);t.putFloat("RailGrade",grade[0]);t.putFloat("RailCant",cant[0]);t.putBoolean("RailSnap",snap);t.putBoolean("RailOverrideGrade",overrideGrade);t.putBoolean("RailWires",wires);t.putBoolean("RailSeparatePoles",separatePoles);t.putInt("RailPoleHeight",poleHeight[0]);t.putBoolean("RailFootprintPreview",footprintPreview);t.putBoolean("RailBlocksPreview",blocksPreview);t.putBoolean("RailTerrainAdaptive",terrainAdaptive);t.putInt("RailTerrainClearance",clearance[0]);}
+    public void save(CompoundTag t) {if(laneLevel!=null)t.putDouble(RailLaneLevel.Y,laneLevel);else t.remove(RailLaneLevel.Y);t.putBoolean("RailTrackAxis",trackAxis);if(!project.isEmpty())t.put(RailProject.KEY,project.copy());if(existing.active())t.put("RailExisting",existing.save());if(existing.active()&&existingBed)t.putBoolean("RailExistingBed",true);else t.remove("RailExistingBed");if(!spanGroup.equals(RailSpanGroup.EMPTY))t.put("RailSpanGroup",spanGroup.save());t.put("RailBridgeFine",new RailPlacement(RailExistingRoute.EMPTY,bridgeOptions(),mastSide).save());t.putInt("RailSelectedBend",alignment.selected[0]);t.putBoolean("RailOverrideSlope",overrideSlope);t.putInt("RailSlopeRise",slopeRise[0]);t.putInt("RailPierSpacing",pierSpacing[0]);t.putInt("RailPierMin",pierMin[0]);t.putInt("RailPierMax",pierMax[0]);t.putInt("RailPierEmbed",pierEmbed[0]);t.putBoolean("RailClearVegetation",clearVegetation);t.putInt("RailVegetationMargin",vegetationMargin[0]);t.putInt("RailVegetationAbove",vegetationAbove[0]);t.put("RailAnchors",anchors.save());t.put("RailAlignment",RailAlignmentIO.save(alignment.spec(grade[0])));t.putBoolean("RailPaving",paving.enabled());t.putInt("RailPavingWidth",paving.sideWidth());t.put("RailPavingCenter",net.minecraft.nbt.NbtUtils.writeBlockState(paving.center()));t.put("RailPavingLeft",net.minecraft.nbt.NbtUtils.writeBlockState(paving.left()));t.put("RailPavingRight",net.minecraft.nbt.NbtUtils.writeBlockState(paving.right()));t.putBoolean("RailRepair",repair);t.putBoolean("RailTunnel",tunnel);t.putFloat("RailSpan",span[0]);t.putFloat("RailGrade",grade[0]);t.putFloat("RailCant",cant[0]);t.putBoolean("RailSnap",snap);t.putBoolean("RailOverrideGrade",overrideGrade);t.putBoolean("RailWires",wires);t.putBoolean("RailSeparatePoles",separatePoles);t.putInt("RailPoleHeight",poleHeight[0]);t.putBoolean("RailFootprintPreview",footprintPreview);t.putBoolean("RailBlocksPreview",blocksPreview);t.putBoolean("RailTerrainAdaptive",terrainAdaptive);t.putInt("RailTerrainClearance",clearance[0]);}
     public void load(CompoundTag t) {
+        existingBed=t.contains("RailExisting")&&t.getBoolean("RailExistingBed");
         laneLevel=RailLaneLevel.get(t);trackAxis=t.getBoolean("RailTrackAxis");spanGroup=RailSpanGroup.load(t.getCompound("RailSpanGroup"));project=RailProject.load(t.getCompound(RailProject.KEY));existing=RailExistingRoute.load(t.getList("RailExisting",10));
         var placement=RailPlacement.editorSettings(t.getCompound("RailBridgeFine"));mastSide=placement.side();var bridge=placement.bridge();bridgeFine=bridge.enabled();setback[0]=(float)bridge.setback();along[0]=(float)bridge.along();lateral[0]=(float)bridge.lateral();bridgeYaw[0]=(float)bridge.yaw();lockLeft=bridge.lockLeft();precisePW=bridge.precise();
         restoredSettings=null;alignment.saveRequested=false;alignment.loadRequested=false;

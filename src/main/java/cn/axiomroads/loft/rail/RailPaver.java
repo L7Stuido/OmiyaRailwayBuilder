@@ -2,6 +2,9 @@ package cn.axiomroads.loft.rail;
 
 import com.copycatsplus.copycats.foundation.copycat.ICopycatBlockEntity;
 import com.simibubi.create.content.trains.track.BezierConnection;
+import com.simibubi.create.content.trains.track.ITrackBlock;
+import cn.axiomroads.loft.core.RailPath.V;
+import net.minecraft.world.level.Level;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -92,13 +95,7 @@ final class RailPaver {
         for(var span:spans) {
             var curve=span.curve();
             for(int offset=-settings.sideWidth();offset<=settings.sideWidth();offset++) {
-                var material=material(settings,offset);
-                for(var entry:surface(curve,offset).entrySet()) {
-                    double height=entry.getValue();int y=(int)Math.floor(height);int layers=(int)Math.floor((height-y)*8+1e-6);
-                    var pos=new BlockPos(ChunkPos.getX(entry.getKey()),y,ChunkPos.getZ(entry.getKey()));
-                    add(fills,new Fill(pos,8,material,Math.abs(offset)));
-                    if(layers>0)add(fills,new Fill(pos.above(),layers,material,Math.abs(offset)));
-                }
+                collect(fills,surface(curve,offset),material(settings,offset),Math.abs(offset));
             }
         }
         // Clearance can lift the rails by more than one voxel. Join the entire gap to
@@ -116,6 +113,19 @@ final class RailPaver {
             Integer below=column==null?null:column.floor(fill.pos().getY());
             if(below!=null)for(int y=below+1;y<fill.pos().getY();y++)add(fills,new Fill(new BlockPos(fill.pos().getX(),y,fill.pos().getZ()),8,fill.material(),fill.priority()));
         }
+        emit(plan,layer,fills);
+    }
+    private static void collect(Map<BlockPos,Fill> fills,Map<Long,Double> heights,BlockState material,int priority){
+        for(var entry:heights.entrySet()){
+            double height=entry.getValue();
+            int y=(int)Math.floor(height);
+            int layers=(int)Math.floor((height-y)*8+1e-6);
+            var pos=new BlockPos(ChunkPos.getX(entry.getKey()),y,ChunkPos.getZ(entry.getKey()));
+            add(fills,new Fill(pos,8,material,priority));
+            if(layers>0)add(fills,new Fill(pos.above(),layers,material,priority));
+        }
+    }
+    private static void emit(RailPlan plan,BlockState layer,Map<BlockPos,Fill> fills){
         for(var fill:fills.values()) {
             var existing=plan.blocks.get(fill.pos());
             // Native fake/middle tracks only replace replaceable blocks. A copycat
@@ -125,6 +135,66 @@ final class RailPaver {
             plan.pavingMaterials.put(fill.pos(),fill.material());
         }
         require(plan.blocks.size()<=RailPlan.BLOCK_LIMIT,"填隙后超过 1000000 个方块，请缩小宽度或分段施工");
+    }
+    static void existingBed(RailPlan plan,RailPaving settings){
+        var layer=layer();
+        var fills=new LinkedHashMap<BlockPos,Fill>();
+        var routes=new ArrayList<RailExistingRoute>();
+        routes.add(plan.placement().route());
+        routes.addAll(plan.placement().group().peers());
+        var references=new HashSet<BlockPos>();
+        for(var route:routes){
+            route.referencePositions(references::add);
+            for(var edge:route.edges()){
+                // Ordinary straight references include all intermediate track cells.
+                if(!edge.straight()&&edge.start().distance(edge.end())>1e-7)
+                    sweep(fills,settings,edge.from(),edge.start(),edge.end(),edge.a(),edge.b(),edge.upA(),edge.upB(),edge.handle());
+                if(edge.straight()){
+                    V direction=edge.a();
+                    V first=edge.entry().sub(direction.mul(.5)),last=edge.exit().add(direction.mul(.5));
+                    sweep(fills,settings,edge.from(),first,last,direction,edge.b(),edge.upA(),edge.upB(),first.distance(last)/3);
+                }else{
+                    // Native curves stop half a metre short of each node centre.
+                    node(fills,settings,edge.from(),edge.entry(),edge.a(),edge.upA());
+                    node(fills,settings,edge.to(),edge.exit(),edge.b().mul(-1),edge.upB());
+                }
+                require(fills.size()<=RailPlan.BLOCK_LIMIT,"路基规模过大，请分段补铺");
+            }
+        }
+        fills.keySet().removeAll(references);
+        emit(plan,layer,fills);
+    }
+    private static void node(Map<BlockPos,Fill> fills,RailPaving settings,BlockPos pos,V center,V dir,V up){
+        sweep(fills,settings,pos,center.sub(dir.mul(.5)),center.add(dir.mul(.5)),dir,dir.mul(-1),up,up,1d/3);
+    }
+    private static void sweep(Map<BlockPos,Fill> fills,RailPaving settings,BlockPos origin,V start,V end,
+                              V axisA,V axisB,V upA,V upB,double handle){
+        var base=Vec3.atLowerCornerOf(origin);
+        var a=RailPlan.vec(start).subtract(base);
+        var d=RailPlan.vec(end).subtract(base);
+        var b=a.add(RailPlan.vec(axisA).scale(handle));
+        var c=d.add(RailPlan.vec(axisB).scale(handle));
+        var first=RailPlan.vec(upA);
+        var last=RailPlan.vec(upB);
+        for(int offset=-settings.sideWidth();offset<=settings.sideWidth();offset++){
+            var heights=surface(origin,a,b,c,d,offset,(t,tangent)->{
+                var up=first.equals(last)?first:net.createmod.catnip.math.VecHelper.slerp((float)t,first,last);
+                return tangent.cross(up.cross(tangent)).normalize();
+            });
+            collect(fills,heights,material(settings,offset),Math.abs(offset));
+        }
+    }
+    static void keepOpenCells(Level level,RailPlan plan){
+        int before=plan.blocks.size();
+        plan.blocks.keySet().removeIf(pos->{
+            if(level.isClientSide()&&level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)==null)return false;
+            var old=level.getBlockState(pos);
+            return old.getBlock() instanceof ITrackBlock||com.simibubi.create.AllBlocks.FAKE_TRACK.has(old)
+                ||!old.canBeReplaced()||!old.getFluidState().isEmpty()||level.getBlockEntity(pos)!=null;
+        });
+        plan.pavingMaterials.keySet().retainAll(plan.blocks.keySet());
+        if(before!=plan.blocks.size())plan.notices.add("已跳过 "+(before-plan.blocks.size())+" 个占用位置");
+        require(!plan.blocks.isEmpty(),"所选实轨下没有可补铺的空位");
     }
     static boolean needsInfill(BezierConnection curve) {
         // Gate wholly flat routes, not individual spans of a mixed profile. Native
@@ -139,6 +209,10 @@ final class RailPaver {
         var a=curve.starts.getFirst().subtract(base);var d=curve.starts.getSecond().subtract(base);
         var b=a.add(curve.axes.getFirst().scale(curve.getHandleLength()));var c=d.add(curve.axes.getSecond().scale(curve.getHandleLength()));
         var local=new BezierConnection(curve.bePositions,Couple.create(a,d),curve.axes,curve.normals,true,false,curve.getMaterial());
+        return surface(origin,a,b,c,d,offset,(t,tangent)->local.getNormal(t).normalize());
+    }
+    private interface Normal { Vec3 at(double t,Vec3 tangent); }
+    private static Map<Long,Double> surface(BlockPos origin,Vec3 a,Vec3 b,Vec3 c,Vec3 d,int offset,Normal normals){
         // A cubic's derivative is bounded by three times its longest control edge.
         int count=Math.max(16,(int)Math.ceil(48*Math.max(a.distanceTo(b),Math.max(b.distanceTo(c),c.distanceTo(d)))));
         Map<Long,Double> heights=new LinkedHashMap<>();Vec3[] prior=null;
@@ -146,7 +220,7 @@ final class RailPaver {
             double t=(double)i/count,u=1-t;
             var p=a.scale(u*u*u).add(b.scale(3*u*u*t)).add(c.scale(3*u*t*t)).add(d.scale(t*t*t));
             var tangent=b.subtract(a).scale(3*u*u).add(c.subtract(b).scale(6*u*t)).add(d.subtract(c).scale(3*t*t)).normalize();
-            var normal=local.getNormal(t).normalize();var side=normal.cross(tangent).normalize();
+            var normal=normals.at(t,tangent);var side=normal.cross(tangent).normalize();
             var floor=p.add(0,.1875,0).add(normal.scale(-1.175));
             var next=new Vec3[]{floor.add(side.scale(offset+.575)),floor.add(side.scale(offset-.575))};
             if(prior!=null) {triangle(heights,prior[0],next[0],next[1],origin);triangle(heights,prior[0],next[1],prior[1],origin);}

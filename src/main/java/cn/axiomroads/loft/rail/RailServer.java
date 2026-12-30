@@ -49,6 +49,7 @@ public final class RailServer {
             var before=preflight(player,plan);
             apply(level,plan,before);
             remember(player,dimension,plan,before);
+            if(request.pavingExisting())return plan.bedSummary();
             return "已铺设 "+plan.curves.size()+" 段轨道、"+plan.electricalNodes.size()+" 个 CEE 节点、"+plan.wires.size()+" 跨接触网、"+plan.terminalWires.size()+" 段电线、"+plan.struts.size()+" 段门架横梁、"+plan.pwNodes.size()+" 个 P&W 节点、"+plan.pwWires.size()+" 跨 P&W 连线；可用铁路撤销。";
         }
         require(action==1||action==2,"未知操作");
@@ -157,6 +158,7 @@ public final class RailServer {
         if(p.placement().route().active()){
             p.placement().route().verify(level);
             for(var peer:p.placement().group().peers())peer.verify(level);
+            if(p.designRequest().pavingExisting())RailPaver.keepOpenCells(level,p);
             Set<BlockPos> targets=new HashSet<>(p.blocks.keySet());targets.addAll(p.strutFootprint);
             if(net.neoforged.fml.ModList.get().isLoaded("pantographsandwires"))RailPW.checkEmpty(level,targets);
             for(var pos:targets){

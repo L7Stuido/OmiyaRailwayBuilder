@@ -27,8 +27,10 @@ public final class RailMapScene {
         for(var at:overhead.blocks.keySet()){
             if(overhead.blocks.get(at).isAir())continue;
             var pose=overhead.poses.get(at);int color=overhead.stretchPreview.contains(at)?0xff68ef9b:0xff83cfee;
+            double height=overhead.pavingMaterials.containsKey(at)?overhead.blocks.get(at)
+                .getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LAYERS)/8d:1;
             for(int i=0;i<8;i++)for(int bit:new int[]{1,2,4})if((i&bit)==0)
-                add(color,corner(at,pose,i),corner(at,pose,i|bit));
+                add(color,corner(at,pose,i,height),corner(at,pose,i|bit,height));
         }
         for(var w:overhead.wires)add(0xffffce4a,w.from().getBottomCenter(),w.to().getBottomCenter());
         for(var w:overhead.terminalWires)add(0xff91dca8,overhead.terminalPosition(w.from(),w.fromId()),overhead.terminalPosition(w.to(),w.toId()));
@@ -43,8 +45,8 @@ public final class RailMapScene {
         add(color,start.add(0,.08,0),end.add(0,.08,0));
         for(var v:List.of(start,end))add(color,v.add(0,-.5,0),v.add(0,.5,0));
     }
-    private static Vec3 corner(net.minecraft.core.BlockPos at,RailPose pose,int i){
-        var v=new Vec3((i&1)==0?.06:.94,(i&2)==0?.06:.94,(i&4)==0?.06:.94);
+    private static Vec3 corner(net.minecraft.core.BlockPos at,RailPose pose,int i,double height){
+        var v=new Vec3((i&1)==0?.06:.94,((i&2)==0?.06:.94)*height,(i&4)==0?.06:.94);
         return Vec3.atLowerCornerOf(at).add(pose==null?v:pose.point(v));
     }
 }

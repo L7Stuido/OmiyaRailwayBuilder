@@ -188,7 +188,7 @@ public final class RailMapScreen extends Screen {
                 RailMapBridge.remember(new ReturnView(settings(),doc.forPreviewReturn(),view,tab,selected,drawing,snapLanes,List.copyOf(selection)));
                 host.axiomScene(projectScene);minecraft.setScreen(null);
             });
-            if(applied==doc.revision()&&settings().contains("RailExisting"))button("确认架网",242,8,84,host::build);
+            if(applied==doc.revision()&&settings().contains("RailExisting"))button(settings().getBoolean("RailExistingBed")?"确认补铺":"确认架网",242,8,84,host::build);
             return;
         }
         panel=Math.min(224,Math.max(178,width/4));mapX=panel+8;mapY=53;mapW=Math.max(32,width-mapX-8);
@@ -391,7 +391,7 @@ public final class RailMapScreen extends Screen {
         rebuild();
     }
     private void restoreOverhead(CompoundTag draft){
-        if(!draft.contains("RailExisting")||!draft.contains("RailSpanGroup"))return;
+        if(!draft.contains("RailExisting")||!draft.contains("RailSpanGroup")&&!draft.getBoolean("RailExistingBed"))return;
         try{draftOverhead=host.previewOverhead(draft);overheadRevision=doc.revision();}
         catch(IllegalArgumentException ex){message=ex.getMessage();}
     }
@@ -571,6 +571,11 @@ public final class RailMapScreen extends Screen {
         rebuild();
     }
     private void bridgeOptions(){
+        if(settings().getBoolean("RailExistingBed")){
+            button("三维预览路基",8,64,panel-16,()->{if(apply(true)&&host.checkedPlan()!=null)openScene();});
+            button("返回调整材质及宽度",8,88,panel-16,()->{if(apply(false))onClose();});
+            return;
+        }
         var b=doc.bridge();
         button(b.enabled()?"关闭脚座微调":"启用脚座微调",8,64,panel-16,()->{doc.bridge(new RailPlacement.Bridge(!b.enabled(),b.setback(),b.along(),b.lateral(),b.yaw(),b.lockLeft(),b.precise()));rebuild();});
         button("网架侧别 · "+doc.side().label,8,b.enabled()?244:92,panel-16,()->{doc.side(doc.side().next());rebuild();});
@@ -651,11 +656,22 @@ public final class RailMapScreen extends Screen {
         closeMenu();
         if(!surveyEnds.isEmpty()){
             int w=Math.min(mapW,148);
-            int left=Math.clamp((int)x,mapX,mapX+mapW-w),top=Math.clamp((int)y,mapY,Math.max(mapY,mapY+mapH-63));
+            int left=Math.clamp((int)x,mapX,mapX+mapW-w),top=Math.clamp((int)y,mapY,Math.max(mapY,mapY+mapH-84));
             if(canFinish()){
                 contextButtons.add(button("连接至此",left,top,w,()->continueAt(surveyEnds,true)));top+=21;
             }
             contextButtons.add(button("整体续建",left,top,w,()->continueAt(surveyEnds,false)));top+=21;
+            if(surveyEnds.size()>=2){
+                contextButtons.add(button("补铺伪装猫路基",left,top,w,()->{
+                    var routes=RailEndpointSurvey.routes(probe.tracks,surveyEnds);
+                    if(surveyEnds.size()==2&&routes.size()==1&&routes.getFirst().edges().getLast().to().equals(surveyEnds.getFirst())){
+                        var reversed=routes.getFirst().edges().reversed().stream().map(RailExistingRoute.Edge::reversed).toList();
+                        routes=List.of(new RailExistingRoute(reversed));
+                    }
+                    previewBed(routes);
+                }));
+                top+=21;
+            }
             if(surveyEnds.size()>=2)contextButtons.add(button("设为补网区间",left,top,w,()->{
                 var draft=host.endpointOverhead(settings(),List.copyOf(surveyEnds),probe.tracks);
                 closeMenu();retrofitStart=null;waypoints=RailExistingRoute.EMPTY;
@@ -746,7 +762,7 @@ public final class RailMapScreen extends Screen {
         }
         if(probe.tracks.track(pos)){
             actions.put(surveyEnds.contains(pos)?"移除补网端点":"选作补网端点",()->toggleSurveyEnd(pos));
-            actions.put("设为补网起点",()->{retrofitStart=pos;waypoints=RailExistingRoute.EMPTY;closeMenu();message="已选起点 "+pos.toShortString()+"，右键终点";});
+            actions.put("设为补网／补铺起点",()->{retrofitStart=pos;waypoints=RailExistingRoute.EMPTY;closeMenu();message="已选起点 "+pos.toShortString()+"，右键终点";});
             if(retrofitStart!=null&&!retrofitStart.equals(pos)){
                 try{
                     var route=extendWaypoints(pos).geometry();var samples=new ArrayList<V>();
@@ -758,12 +774,22 @@ public final class RailMapScreen extends Screen {
                     var next=host.overhead(settings(),extendWaypoints(pos));
                     retrofitStart=null;waypoints=RailExistingRoute.EMPTY;switchDraft(next);apply(true);
                 });
+                actions.put("至此补铺伪装猫路基",()->previewBed(List.of(extendWaypoints(pos))));
                 actions.put("经此股道",()->{waypoints=extendWaypoints(pos);retrofitStart=pos;closeMenu();message="已指定股道，继续右键选终点";});
             }
             if(probe.tracks.connections(pos).size()==1)actions.put("从此端续建",()->continueAt(List.of(pos),false));
         }
         int top=Math.clamp((int)y,mapY,Math.max(mapY,mapY+mapH-actions.size()*21));
         for(var action:actions.entrySet()){contextButtons.add(button(action.getKey(),left,top,w,action.getValue()));top+=21;}
+    }
+    private void previewBed(List<RailExistingRoute> routes){
+        var next=RailProject.bedDraft(settings(),routes);
+        closeMenu();
+        retrofitStart=null;
+        waypoints=RailExistingRoute.EMPTY;
+        keepView(next);
+        if(apply(true))message="补铺预览 · 点「施工」确认，或「应用返回」调整路基材质与宽度";
+        rebuild();
     }
     private RailExistingRoute extendWaypoints(BlockPos pos){
         var edges=new ArrayList<>(waypoints.edges());edges.addAll(RailExistingRoute.between(probe.tracks,retrofitStart,pos).edges());
@@ -934,7 +960,12 @@ public final class RailMapScreen extends Screen {
         if(buildButton!=null)buildButton.active=path!=null&&applied==doc.revision();
     }
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partial) {
-        if(scene){super.render(g,mouseX,mouseY,partial);g.drawString(font,spanIndex<0?"绿：伸缩横梁　蓝：网架　黄：接触线":spanLabel(),8,34,0xffffffff,true);return;}
+        if(scene){
+            super.render(g,mouseX,mouseY,partial);
+            boolean bed=diagnosticPlan!=null&&diagnosticPlan.designRequest().pavingExisting();
+            String legend=bed?"蓝色轮廓为伪装猫路基":spanIndex<0?"绿：伸缩横梁　蓝：网架　黄：接触线":spanLabel();
+            g.drawString(font,legend,8,34,0xffffffff,true);return;
+        }
         g.fill(0,0,width,height,0xff202124);g.fill(4,57,panel,height-42,new int[]{0xff293139,0xff302e39,0xff293530,0xff373229,0xff2e352c,0xff2a3039}[tab]);g.fill(mapX,mapY,mapX+mapW,mapY+mapH,0xff30312e);
         g.enableScissor(mapX,mapY,mapX+mapW,mapY+mapH);
         for(var key:visible){var tile=tiles.cache.get(key);if(tile==null)continue;var a=screen(key.originX(),key.originZ());int x=(int)Math.floor(a.x()),y=(int)Math.floor(a.z()),size=(int)Math.ceil(key.span()*view.scale())+1;g.blit(tile.texture,x,y,size,size,0,0,32,32,32,32);
@@ -1462,7 +1493,7 @@ public final class RailMapScreen extends Screen {
     private void toggleSurveyEnd(BlockPos pos){
         closeMenu();selection.clear();extendFrom=null;
         if(!surveyEnds.remove(pos))surveyEnds.add(pos);
-        message="已选 "+surveyEnds.size()+" 个实轨端点 · 右键续建、连接或补网";
+        message="已选 "+surveyEnds.size()+" 个实轨端点 · 右键续建、连接、补网或补铺路基";
     }
     private List<BlockPos> tracksAt(int bx,int bz){
         var level=minecraft.level;

@@ -27,6 +27,7 @@ final class RailRouteHistory extends SavedData {
         draft.put("RailAnchors",r.anchors().save());draft.put("RailBridgeFine",new RailPlacement(RailExistingRoute.EMPTY,r.placement().bridge(),r.placement().side()).save());
         if(!r.placement().group().equals(RailSpanGroup.EMPTY))draft.put("RailSpanGroup",r.placement().group().save());
         if(r.placement().route().active())draft.put("RailExisting",r.placement().route().save());
+        if(r.pavingExisting())draft.putBoolean("RailExistingBed",true);
         draft.putFloat("RailGrade",(float)r.grade());draft.putFloat("RailCant",(float)r.cant());
         draft.putBoolean("RailOverrideGrade",r.overrideGrade());draft.putBoolean("RailSnap",r.snap());
         draft.putBoolean("RailWires",r.wires());draft.putBoolean("RailRepair",r.repair());draft.putBoolean("RailTunnel",r.tunnel());

@@ -14,6 +14,83 @@ import java.util.*;
 @GameTestHolder("axiom_connected_loft")
 @PrefixGameTestTemplate(false)
 public class RailPaverGameTests {
+    @GameTest(template="empty",batch="existingBed66",timeoutTicks=400)
+    public static void existingCantedTrackBedIsIndependentOfTheGraph(GameTestHelper h){
+        var level=h.getLevel();
+        var start=RailPlan.point(h.absolutePos(new BlockPos(24200,158,9500)).getCenter());
+        var rail=new RailTemplate("Bare",List.of(new RailRequest.Seed(0,0,0,AllBlocks.TRACK.getDefaultState())),1,1,List.of());
+        var controls=List.of(start,start.add(new V(0,0,64)),start.add(new V(24,0,128)));
+        var original=new RailRequest(controls,rail,null,16,0,false,true,25,5,false);
+        var tracks=new RailPlan(original);
+        var player=RailTemplateGameTests.prepare(h,tracks,"ACL_Bed66");
+        var pinned=RailAlignmentGameTests.pin(h,tracks,new HashSet<>());
+        var dimension=level.dimension().location();
+        RailServer.handle(player,0,dimension,original);
+        h.runAfterDelay(30,()->{
+            var ends=List.of(tracks.curves.getFirst().bePositions.getFirst(),tracks.curves.getLast().bePositions.getSecond());
+            var route=RailEndpointSurvey.routes(level,ends).getFirst();
+            var settings=new RailPaving(true,Blocks.STONE_BRICKS.defaultBlockState(),Blocks.RED_SANDSTONE.defaultBlockState(),Blocks.ANDESITE.defaultBlockState(),2);
+            var request=RailRequest.existingBed(route,RailSpanGroup.EMPTY,settings);
+            var data=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            try{request.write(data);h.assertTrue(request.equals(RailRequest.read(data)),"bed packet");}
+            finally{data.release();}
+            var bed=new RailPlan(request);
+            h.assertTrue(bed.nodes.isEmpty()&&bed.curves.isEmpty()&&bed.poleCount==0,"recreated rail or poles");
+            h.assertTrue(bed.pavingMaterials.size()>500&&bed.blocks.values().stream().anyMatch(b->b.getValue(BlockStateProperties.LAYERS)<8),"missing layers");
+            var protectedCell=bed.blocks.keySet().stream().filter(level::isEmptyBlock).findFirst().orElseThrow();
+            level.setBlock(protectedCell,Blocks.GOLD_BLOCK.defaultBlockState(),2);
+            RailPaver.keepOpenCells(level,bed);
+            h.assertTrue(!bed.blocks.containsKey(protectedCell)&&new HashSet<>(bed.pavingMaterials.values()).size()==3,"occupied cells or materials");
+            RailConstructionQueue.submit(player,new RailPackets.Command(661,0,dimension,request),reply->{
+                h.assertTrue(reply.success(),reply.message());
+                h.runAfterDelay(35,()->{
+                    route.verify(level);
+                    RailPaver.check(level,bed);
+                    RailAlignmentGameTests.graph(h,tracks.curves,1);
+                    h.assertTrue(level.getBlockState(protectedCell).is(Blocks.GOLD_BLOCK),"changed solid");
+                    RailServer.handle(player,1,dimension,null);
+                    route.verify(level);
+                    for(var pos:bed.blocks.keySet())h.assertTrue(!(level.getBlockEntity(pos) instanceof ICopycatBlockEntity),"bed survived undo");
+                    h.runAfterDelay(25,()->{
+                        RailServer.handle(player,2,dimension,null);
+                        RailPaver.check(level,bed);
+                        route.verify(level);
+                        System.out.println("ACL BED66 canted curve layers="+bed.blocks.size()+" undo/redo OK");
+                        RailAlignmentGameTests.unpin(h,pinned);
+                        h.succeed();
+                    });
+                });
+            });
+        });
+    }
+
+    @GameTest(template="empty",timeoutTicks=160)
+    public static void pairedFlatBedsFollowOnlySelectedTracks(GameTestHelper h){
+        var level=h.getLevel();
+        var start=h.absolutePos(new BlockPos(25660,142,8800));
+        var routes=new ArrayList<RailExistingRoute>();
+        for(int offset:new int[]{0,8}){
+            var from=start.east(offset);
+            for(int i=0;i<=20;i++)level.setBlock(from.south(i),AllBlocks.TRACK.getDefaultState().setValue(
+                com.simibubi.create.content.trains.track.TrackBlock.SHAPE,com.simibubi.create.content.trains.track.TrackShape.ZO),2);
+            routes.add(RailExistingRoute.between(level,from,from.south(20)));
+        }
+        var settings=new RailPaving(true,Blocks.STONE_BRICKS.defaultBlockState(),Blocks.GRAVEL.defaultBlockState(),Blocks.ANDESITE.defaultBlockState(),1);
+        var request=RailRequest.existingBed(routes.getFirst(),new RailSpanGroup(List.of(routes.getLast()),false,-1),settings);
+        var plan=new RailPlan(request);
+        h.assertTrue(plan.blocks.size()==126,"two 21x3 beds "+plan.blocks.size());
+        for(int offset:new int[]{0,8})for(int i=0;i<=20;i++){
+            var base=start.east(offset).south(i).below();
+            h.assertTrue(plan.pavingMaterials.get(base)==settings.center()&&plan.pavingMaterials.get(base.west())==settings.left()
+                &&plan.pavingMaterials.get(base.east())==settings.right(),"flat bed "+i);
+        }
+        var draft=RailProject.bedDraft(new net.minecraft.nbt.CompoundTag(),routes);
+        h.assertTrue(draft.getBoolean("RailExistingBed")&&!RailProject.slot(draft,0,true).contains("RailExistingBed"),"bed mode leaked");
+        var single=RailProject.bedDraft(new net.minecraft.nbt.CompoundTag(),List.of(routes.getFirst()));
+        h.assertTrue(!single.contains("RailSpanGroup"),"single bed must match the Axiom settings round trip");
+        h.succeed();
+    }
+
     private static RailTemplate shallowBed() {
         var seeds=new ArrayList<RailRequest.Seed>();
         for(int x=0;x<5;x++)seeds.add(new RailRequest.Seed(x,0,0,Blocks.STONE.defaultBlockState()));
